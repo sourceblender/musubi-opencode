@@ -162,6 +162,10 @@ test("resolves from env, persists to storage, hands children the identity after 
 
   // apply a validated patch through the RPC
   const ctxErr = { error: (id, _msg, payload) => ({ [id]: payload }) }
+  for (const patch of [{apiUrl:"https://other.invalid"}, {actor:"other", presence:"other/agent"}]) {
+    await rpcHandlers.settingsSet({config:patch},ctxErr)
+    expect((await rpcHandlers.settingsGet()).config).toEqual(got.config)
+  }
   const set = await rpcHandlers.settingsSet({ config: { deliveryMode: "verified" } }, ctxErr)
   expect(set).toEqual({ ok: true, requiresReload: false })
   expect(mcpReloads).toBe(1)
@@ -275,4 +279,14 @@ test("options seed a seat with no launcher env, and the settings RPC can add the
   for (const key of Object.keys(process.env)) if (key.startsWith("MUSUBI_")) delete process.env[key]
   Object.assign(process.env, saved)
   await rm(directory, { recursive: true, force: true })
+})
+
+test("installation guide uses the checked-out package and both entry points", () => {
+  const root = new URL("../", import.meta.url)
+  const guide = readFileSync(new URL("README.md", root), "utf8")
+  const project = readFileSync(new URL("pyproject.toml", root), "utf8")
+  expect(guide.match(/^uv tool install .*$/gm)).toEqual(["uv tool install ."])
+  for (const name of ["bridge", "mcp"]) {
+    expect(project).toContain(`musubi-opencode-${name} = "musubi_opencode.${name}:main"`)
+  }
 })

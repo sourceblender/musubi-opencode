@@ -182,7 +182,7 @@ module.exports = plugin.defineWindow((ctx) => {
               row(
                 "token",
                 "Token",
-                state.tokenPresent ? "Set — leave empty to keep the current token" : "Not set — required with the API URL",
+                state.tokenPresent ? "Set — re-enter when changing identity or server" : "Not set — required with the API URL",
                 editors.token,
                 { placeholder: state.tokenPresent ? "unchanged" : "seat JWT", secure: true },
               ),

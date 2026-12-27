@@ -67,6 +67,7 @@ export function validateConfig(config) {
     if (parts.length !== 2 || parts[0] !== actor || !parts.every((p) => SEGMENT.test(p)))
       throw new Error("identity_config_invalid: presence");
   }
+  if (nonEmptyString(token) && !identity.every(nonEmptyString)) throw new Error("partial_identity_config_refused");
   if (nonEmptyString(apiUrl) !== nonEmptyString(token)) throw new Error("connection_config_incomplete");
   if (nonEmptyString(apiUrl)) {
     let url;
@@ -132,33 +133,21 @@ export async function resolveMusubi(ctx, processEnv = process.env) {
   const rawDirectory = optionDirectory ?? locationDirectory;
   const directory = rawDirectory ? expandHomePath(rawDirectory) : null;
   const key = directory ? settingsKeyFor(directory) : null;
-  const read = async () => {
-    if (!key) return null;
+  // A read failure is not an empty seat. Do not start children or offer a
+  // writable fallback on an unknown record.
+  let stored;
+  if (key) {
     try {
-      const value = await ctx.storage.get(key);
-      return isPlainObject(value) ? value : null;
+      stored = await ctx.storage.get(key);
     } catch {
-      return null;
+      throw new Error("musubi_settings_read_failed");
     }
-  };
-
-  const stored = await read();
-  let config, source;
-  if (stored) {
-    config = { ...stored };
-    source = "storage";
-  } else {
-    const seeded = { ...fromEnv(processEnv), ...fromOptions(ctx.options) };
-    if (Object.keys(seeded).length > 0) {
-      config = seeded;
-      source = isPlainObject(ctx.options) && Object.keys(fromOptions(ctx.options)).length > 0
-        ? "seeded"
-        : "env";
-    } else {
-      config = {};
-      source = "none";
-    }
+    if (stored != null && !isPlainObject(stored)) throw new Error("musubi_settings_invalid");
   }
+  const seed = fromOptions(ctx.options);
+  const hasSeed = Object.keys(seed).length > 0;
+  const config = stored ? { ...stored } : hasSeed ? seed : fromEnv(processEnv);
+  const source = stored ? "storage" : hasSeed ? "seeded" : Object.keys(config).length ? "env" : "none";
 
   // Validate before anything reads the result. Keep the originating source
   // so a seeded-but-incomplete seat is not reported as unconfigured.

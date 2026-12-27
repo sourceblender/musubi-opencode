@@ -135,3 +135,21 @@ test("no location means no persistence but a working read", async () => {
   expect(r.key).toBe(null)
   expect(r.config.actor).toBe("iris")
 })
+
+test("project identity cannot borrow any launcher connection fields", async () => {
+  const storage = makeStorage()
+  const { token, ...seed } = fullConfig
+  const r = await resolveMusubi(makeCtx(storage, seed), envOf({...fullConfig, actor:"other", presence:"other/agent"}))
+  expect(r.invalid).toBe("connection_config_incomplete")
+  expect(r.config.token).toBeUndefined()
+  expect(storage.keys()).toEqual([])
+  expect(() => validateConfig({token, apiUrl:seed.apiUrl})).toThrow("partial_identity")
+})
+
+test("failed and malformed reads cannot overwrite a seat", async () => {
+  for (const get of [async () => {throw new Error("offline")}, async () => "damaged"]) {
+    const storage = {...makeStorage(), get}
+    await expect(resolveMusubi(makeCtx(storage, fullConfig), {})).rejects.toThrow("musubi_settings_")
+    expect(storage.keys()).toEqual([])
+  }
+})
