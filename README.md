@@ -39,12 +39,12 @@ API and is not supported by this package.
 
 ## Install for one seat
 
-Install the Python commands and the OpenCode plugin from this repository. The
+Run these commands in the checked-out plugin root, alongside `pyproject.toml`. Use the revision pinned by the parent vault. An existing installation can be refreshed with `uv tool install --reinstall .`. The
 Python package requires `musubi-harness>=1.8.0` because that release adds
 `opencode` as a distinct provenance source.
 
 ```sh
-uv tool install 'git+https://github.com/sourceblender/musubi-opencode.git@v0.3.0'
+uv tool install .
 command -v musubi-opencode-bridge
 command -v musubi-opencode-mcp
 ```
@@ -79,6 +79,8 @@ The `options` block is the git seed (see Configuration). Keep the token out of
 this file. Enter it once from the GUI or TUI; storage keeps it after that.
 
 ## Configuration
+
+Use one configuration source at a time. A partial project seed never inherits a launcher token. A failed storage read stops setup until the record can be read. Re-enter the token when changing identity or server.
 
 Three layers, consulted in this order: stored config for this project, then
 the plugin `options` seed, then the launcher environment. The first complete

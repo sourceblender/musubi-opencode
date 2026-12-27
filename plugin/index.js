@@ -32,8 +32,8 @@ function bridge(request, binary, config) {
 export default Plugin.define({
   id: "musubi-opencode",
   async setup(ctx) {
-    const skillRegistration = await registerPluginSkill(ctx)
     const resolved = await resolveMusubi(ctx)
+    const skillRegistration = await registerPluginSkill(ctx)
     const config = resolved.config
     if (!resolved.complete) {
       console.error(
@@ -164,6 +164,9 @@ export default Plugin.define({
           } catch (e) {
             return context.error("rejected", "Invalid config", { reason: e.message })
           }
+          const rebind = ["actor", "presence", "zone", "apiUrl"].some(k => next[k] !== config[k])
+          if (config.token && rebind && !patch.token)
+            return context.error("rejected", "Re-enter the token for a different identity or server")
           if (!resolved.key)
             return context.error("write_failed", "Storage write failed", { reason: "this plugin instance has no project location to persist against" })
           try {
