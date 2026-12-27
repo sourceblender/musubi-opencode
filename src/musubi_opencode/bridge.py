@@ -10,9 +10,9 @@ from datetime import UTC, datetime
 from typing import Any
 
 from musubi_harness import TurnEnvelope
-from musubi_harness.plugin_continuity import PluginContinuity
 from musubi_harness.plugin_runtime import RuntimeConfig, RuntimeConfigError
 
+from .continuity import OpenCodeContinuity
 from .runtime import runtime
 
 
@@ -137,7 +137,7 @@ def capture(payload: Any) -> dict[str, Any]:
 def handle(request: dict[str, Any]) -> dict[str, Any]:
     action = request.get("action")
     if action == "continuity":
-        return {"ok": True, "text": PluginContinuity(runtime).continuity_block()}
+        return {"ok": True, "text": OpenCodeContinuity(runtime).continuity_block()}
     if action == "capture":
         return capture(request.get("turn"))
     raise AdapterError("action_invalid")

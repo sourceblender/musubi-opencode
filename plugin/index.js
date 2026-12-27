@@ -14,16 +14,19 @@ function bridge(request, binary, config, timeout = BRIDGE_TIMEOUT_MS) {
   return new Promise((resolve, reject) => {
     const child = spawn(binary, [], { stdio: ["pipe", "pipe", "pipe"], shell: false, env })
     let output = ""
-    let error = ""
     const timer = setTimeout(() => child.kill("SIGKILL"), timeout)
     child.stdout.setEncoding("utf8")
-    child.stderr.setEncoding("utf8")
-    child.stdout.on("data", (chunk) => { output += chunk.slice(0, 256_000) })
-    child.stderr.on("data", (chunk) => { error += chunk.slice(0, 1000) })
+    child.stdout.on("data", (chunk) => {
+      if (output.length + chunk.length > 4_000_000) {
+        child.kill("SIGKILL")
+        reject(new Error("bridge_response_too_large"))
+      } else output += chunk
+    })
+    child.stderr.resume()
     child.on("error", (cause) => { clearTimeout(timer); reject(cause) })
     child.on("close", (code) => {
       clearTimeout(timer)
-      if (code !== 0) return reject(new Error(`bridge_exit_${code}: ${error.slice(0, 200)}`))
+      if (code !== 0) return reject(new Error(`bridge_exit_${code}`))
       try { resolve(JSON.parse(output)) } catch { reject(new Error("bridge_response_invalid")) }
     })
     child.stdin.on("error", reject)
@@ -58,7 +61,7 @@ export default Plugin.define({
       editor.set("musubi", { type: "local", command: [mcpBinary], environment: childEnv(trusted()) })
     })
 
-    const recall = submittedRecall(ctx, request => bridge(request, mcpBinary, trusted(), 8000))
+    const recall = submittedRecall(ctx, request => bridge(request, mcpBinary, trusted(), 12000))
     const continuityCache = new Map()
     const continuityHookSeen = new Set()
     const continuityAppliedCount = new Map()
@@ -72,8 +75,9 @@ export default Plugin.define({
         }
       }
       let cached = continuityCache.get(event.sessionID)
+      if (cached && Date.now() >= cached.expires) cached = null
       if (!cached) {
-        cached = (async () => {
+        const request = (async () => {
           const session = await ctx.session.get({ sessionID: event.sessionID })
           if (session.parentID) return null
           const result = await bridge({ action: "continuity" }, bridgeBinary, trusted())
@@ -82,6 +86,7 @@ export default Plugin.define({
           }
           return result.text
         })()
+        cached = { expires: Date.now() + 15 * 60_000, request }
         continuityCache.set(event.sessionID, cached)
         while (continuityCache.size > MAX_CONTINUITY_SESSIONS) {
           const oldest = continuityCache.keys().next().value
@@ -91,8 +96,11 @@ export default Plugin.define({
         }
       }
       try {
-        const text = await cached
-        if (!text) return
+        const text = await cached.request
+        if (!text || continuityCache.get(event.sessionID) !== cached) return
+        if (text.includes("Musubi recent: unavailable")) {
+          cached.expires = Math.min(cached.expires, Date.now() + 60_000)
+        }
         if (!continuityHookSeen.has(event.sessionID)) {
           continuityHookSeen.add(event.sessionID)
           console.info("musubi-opencode continuity context hook", JSON.stringify({ session_id: event.sessionID }))
@@ -106,7 +114,7 @@ export default Plugin.define({
           console.info("musubi-opencode continuity injected", JSON.stringify({ session_id: event.sessionID, chars: text.length, request: applied }))
         }
       } catch (error) {
-        continuityCache.delete(event.sessionID)
+        if (continuityCache.get(event.sessionID) === cached) continuityCache.delete(event.sessionID)
         console.error("musubi-opencode continuity unavailable", String(error).slice(0, 200))
       }
     })
@@ -131,6 +139,10 @@ export default Plugin.define({
             if (!result.ok) {
               console.error("musubi-opencode capture unavailable", result.detail || "unknown")
               continue
+            }
+            if (result.state !== "verified" && result.state !== "shadow") {
+              const state = ["dead", "pending", "leased", "accepted"].includes(result.state) ? result.state : "unknown"
+              console.warn("musubi-opencode capture unverified", state)
             }
             captured.add(key)
             if (captured.size > 1000) captured.clear()
