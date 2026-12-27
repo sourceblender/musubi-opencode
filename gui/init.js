@@ -10,9 +10,10 @@ module.exports = plugin.defineWindow((ctx) => {
 
   // The musubi server part is registered per project location; scope every
   // RPC call to the vault declared in the plugin's opencode.json options.
+  const options = ctx.options ?? {};
   const rpcOptions =
-    typeof ctx.options.location === "string" && ctx.options.location.length > 0
-      ? { directory: ctx.options.location }
+    typeof options.location === "string" && options.location.length > 0
+      ? { directory: options.location }
       : undefined;
 
   // Desktop RpcAsync puts the HTTP body `{ output }` in res.json. Unwrap it
@@ -51,7 +52,11 @@ module.exports = plugin.defineWindow((ctx) => {
       const res = await Server.RpcAsync("musubi", "settingsGet", {}, rpcOptions);
       if (res.ok) {
         const body = rpcBody(res);
-        const s = body.config ?? {};
+        // Desktop may give the GUI project options while omitting them on the server.
+        // Only offer a draft for a completely empty seat. Never import a token.
+        const draft = rpcOptions && body.source === "none" && !body.tokenPresent &&
+          !Object.keys(body.config ?? {}).length && options.actor && options.presence;
+        const s = draft ? options : body.config ?? {};
         editors.actor.SetText(typeof s.actor === "string" ? s.actor : "");
         editors.presence.SetText(typeof s.presence === "string" ? s.presence : "");
         editors.apiUrl.SetText(typeof s.apiUrl === "string" ? s.apiUrl : "");
@@ -60,6 +65,7 @@ module.exports = plugin.defineWindow((ctx) => {
           ...state,
           phase: "ready",
           source: body.source ?? "none",
+          draft: Boolean(draft),
           invalid: body.invalid ?? "",
           tokenPresent: body.tokenPresent === true,
           zone: s.zone === "work" ? "work" : "home",
@@ -139,7 +145,9 @@ module.exports = plugin.defineWindow((ctx) => {
             ]);
           return ui.col({ gap: 16, w: "full" }, [
             ui.text(`Active configuration source: ${state.source}`, { size: 12, color: "text-weak" }),
-            state.source === "none"
+            state.draft
+              ? ui.text("Unsaved project settings. Review the project identity and server address, enter the token here and save.", { size: 12, color: "status-warning" })
+              : state.source === "none"
               ? ui.text(
                   `Nothing is configured for this location (${rpcOptions ? rpcOptions.directory : "the server's default location — no location option reached this page"}). Greyed fields are examples, not values.`,
                   { size: 12, color: "status-warning" },
