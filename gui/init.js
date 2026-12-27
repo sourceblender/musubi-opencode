@@ -64,13 +64,14 @@ module.exports = plugin.defineWindow((ctx) => {
 
   function save() {
     task.spawn(async () => {
-      const config = {
-        actor: editors.actor.Text().trim(),
-        presence: editors.presence.Text().trim(),
-        zone: state.zone,
-        apiUrl: editors.apiUrl.Text().trim(),
-        deliveryMode: state.deliveryMode,
-      };
+      // Blank fields are omitted, not sent as empty: like the TUI, leaving a
+      // field alone means keeping its current value. Segmented controls
+      // always carry a real choice, so they always go in the patch.
+      const config = { zone: state.zone, deliveryMode: state.deliveryMode };
+      for (const [key, editor] of Object.entries({ actor: editors.actor, presence: editors.presence, apiUrl: editors.apiUrl })) {
+        const value = editor.Text().trim();
+        if (value) config[key] = value;
+      }
       const token = editors.token.Text().trim();
       if (token) config.token = token;
       const res = await Server.RpcAsync("musubi", "settingsSet", { config }, rpcOptions);
@@ -126,9 +127,9 @@ module.exports = plugin.defineWindow((ctx) => {
             ui.text(`Active configuration source: ${state.source}`, { size: 12, color: "text-weak" }),
             state.invalid ? ui.text(state.invalid, { size: 12, color: "status-danger" }) : null,
             ui.settingsList({ title: "Identity" }, [
-              row("actor", "Actor", "Lowercase id of this seat", editors.actor, { placeholder: "daisy" }),
-              row("presence", "Presence", "Must be actor/role, for example daisy/agent", editors.presence, {
-                placeholder: "daisy/agent",
+              row("actor", "Actor", "Lowercase id of this seat", editors.actor, { placeholder: "iris" }),
+              row("presence", "Presence", "Must be actor/role, for example iris/agent", editors.presence, {
+                placeholder: "iris/agent",
               }),
               ui.settingsRow(
                 { id: "zone", title: "Zone", description: "Harness zone for this seat" },
@@ -148,7 +149,7 @@ module.exports = plugin.defineWindow((ctx) => {
             ]),
             ui.settingsList({ title: "Connection" }, [
               row("apiUrl", "API URL", "Musubi server origin, no path or credentials", editors.apiUrl, {
-                placeholder: "http://memory-01.sourceblender.network:8100",
+                placeholder: "https://memory.example",
               }),
               row(
                 "token",
