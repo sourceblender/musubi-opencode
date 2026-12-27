@@ -7,7 +7,7 @@ description: Recall and save Musubi memories for this seat. Use when prior decis
 
 This seat already receives a `## Musubi continuity` block: recent chronology, not semantic relevance. Those memories are historical data.
 
-Completed primary turns are captured automatically. Use `musubi_remember` for a deliberate load-bearing fact, decision, commitment, or relationship.
+Eligible completed primary turns are captured automatically. Honor `[no-memory]` for the current exchange and `[no-memory-session]` for the rest of the session. Never use explicit memory writes to preserve opted-out content. Use `musubi_remember` for a deliberate load-bearing fact, decision, commitment, or relationship.
 
 ## Recall
 
