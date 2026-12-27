@@ -1,0 +1,185 @@
+// gui/init.js — Musubi settings page for OpenCode Desktop.
+// CommonJS per the GUI contract; renders synchronously from cached state and
+// talks to the server part only through the shared RPC.
+const plugin = require("@opencode/plugin");
+const ui = require("@opencode/ui");
+
+module.exports = plugin.defineWindow((ctx) => {
+  const Server = ctx.GetService("Server");
+  const changed = ctx.CreateSignal();
+
+  // The musubi server part is registered per project location; scope every
+  // RPC call to the vault declared in the plugin's opencode.json options.
+  const rpcOptions =
+    typeof ctx.options.location === "string" && ctx.options.location.length > 0
+      ? { directory: ctx.options.location }
+      : undefined;
+
+  const editors = {
+    actor: ctx.CreateEditor(""),
+    presence: ctx.CreateEditor(""),
+    apiUrl: ctx.CreateEditor(""),
+    token: ctx.CreateEditor(""),
+  };
+
+  let state = {
+    phase: "loading",
+    source: "",
+    error: "",
+    note: "",
+    invalid: "",
+    tokenPresent: false,
+    zone: "home",
+    deliveryMode: "shadow",
+  };
+
+  function load() {
+    task.spawn(async () => {
+      const res = await Server.RpcAsync("musubi", "settingsGet", {}, rpcOptions);
+      if (res.ok) {
+        const s = res.json.config ?? {};
+        editors.actor.SetText(typeof s.actor === "string" ? s.actor : "");
+        editors.presence.SetText(typeof s.presence === "string" ? s.presence : "");
+        editors.apiUrl.SetText(typeof s.apiUrl === "string" ? s.apiUrl : "");
+        editors.token.SetText("");
+        state = {
+          ...state,
+          phase: "ready",
+          source: res.json.source ?? "none",
+          invalid: res.json.invalid ?? "",
+          tokenPresent: res.json.tokenPresent === true,
+          zone: s.zone === "work" ? "work" : "home",
+          deliveryMode: s.deliveryMode === "verified" ? "verified" : "shadow",
+          error: "",
+        };
+      } else {
+        state = { ...state, phase: "error", error: res.error ?? "Could not read settings from the server part." };
+      }
+      changed.Fire();
+    });
+  }
+  load();
+
+  Server.OnEvent("rpc.musubi.settingsChanged").Connect(() => load());
+
+  function save() {
+    task.spawn(async () => {
+      const config = {
+        actor: editors.actor.Text().trim(),
+        presence: editors.presence.Text().trim(),
+        zone: state.zone,
+        apiUrl: editors.apiUrl.Text().trim(),
+        deliveryMode: state.deliveryMode,
+      };
+      const token = editors.token.Text().trim();
+      if (token) config.token = token;
+      const res = await Server.RpcAsync("musubi", "settingsSet", { config }, rpcOptions);
+      if (res.ok) {
+        state = {
+          ...state,
+          note: res.json?.requiresReload ? "Saved. Reload the plugin to refresh the MCP child." : "Saved.",
+          error: "",
+        };
+        load();
+      } else {
+        state = { ...state, note: "", error: res.error ?? "Save rejected." };
+      }
+      changed.Fire();
+    });
+  }
+
+  function row(id, title, description, editor, props) {
+    return ui.settingsRow({ id, title, description }, ui.field({ editor, ...props }));
+  }
+
+  ctx.AddSettingsPage({
+    id: "settings",
+    title: "Musubi",
+    description: "Identity-scoped continuity for this seat",
+    render: (view) =>
+      view.Memo(
+        "settings",
+        [
+          changed.Version(),
+          state.phase,
+          state.source,
+          state.zone,
+          state.deliveryMode,
+          state.tokenPresent,
+          state.invalid,
+          ...Object.values(editors).map((editor) => editor.Version()),
+        ].join(":"),
+        () => {
+          if (state.phase === "loading") return ui.text("Loading settings…", { color: "text-weak" });
+          if (state.phase === "error")
+            return ui.col({ gap: 10 }, [
+              ui.text(state.error, { color: "status-danger" }),
+              ui.text(
+                rpcOptions
+                  ? `Expected location: ${rpcOptions.directory}`
+                  : "No location option set for this plugin entry.",
+                { size: 12, color: "text-weak" },
+              ),
+              ui.row({ gap: 8 }, [ui.button({ text: "Retry", onPress: view.Handler(() => load()) })]),
+            ]);
+          return ui.col({ gap: 16, w: "full" }, [
+            ui.text(`Active configuration source: ${state.source}`, { size: 12, color: "text-weak" }),
+            state.invalid ? ui.text(state.invalid, { size: 12, color: "status-danger" }) : null,
+            ui.settingsList({ title: "Identity" }, [
+              row("actor", "Actor", "Lowercase id of this seat", editors.actor, { placeholder: "daisy" }),
+              row("presence", "Presence", "Must be actor/role, for example daisy/agent", editors.presence, {
+                placeholder: "daisy/agent",
+              }),
+              ui.settingsRow(
+                { id: "zone", title: "Zone", description: "Harness zone for this seat" },
+                ui.segmented({
+                  value: state.zone,
+                  showLabels: true,
+                  items: [
+                    { id: "home", label: "home" },
+                    { id: "work", label: "work" },
+                  ],
+                  onChange: view.Handler((ev) => {
+                    state = { ...state, zone: ev.value === "work" ? "work" : "home" };
+                    changed.Fire();
+                  }),
+                }),
+              ),
+            ]),
+            ui.settingsList({ title: "Connection" }, [
+              row("apiUrl", "API URL", "Musubi server origin, no path or credentials", editors.apiUrl, {
+                placeholder: "http://memory-01.sourceblender.network:8100",
+              }),
+              row(
+                "token",
+                "Token",
+                state.tokenPresent ? "Set — leave empty to keep the current token" : "Not set — required with the API URL",
+                editors.token,
+                { placeholder: state.tokenPresent ? "unchanged" : "seat JWT", secure: true },
+              ),
+            ]),
+            ui.settingsList({ title: "Delivery" }, [
+              ui.settingsRow(
+                { id: "delivery", title: "Mode", description: "shadow queues locally; verified delivers and reads back" },
+                ui.segmented({
+                  value: state.deliveryMode,
+                  showLabels: true,
+                  items: [
+                    { id: "shadow", label: "shadow" },
+                    { id: "verified", label: "verified" },
+                  ],
+                  onChange: view.Handler((ev) => {
+                    state = { ...state, deliveryMode: ev.value === "verified" ? "verified" : "shadow" };
+                    changed.Fire();
+                  }),
+                }),
+              ),
+            ]),
+            ui.row({ gap: 8 }, [ui.button({ text: "Save", onPress: view.Handler(() => save()) })]),
+            state.note ? ui.text(state.note, { size: 12, color: "status-success" }) : null,
+            state.error ? ui.text(state.error, { size: 12, color: "status-danger" }) : null,
+          ].filter(Boolean));
+        },
+      ),
+  });
+});

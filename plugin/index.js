@@ -35,7 +35,7 @@ export default Plugin.define({
     const config = resolved.config
     if (!resolved.complete) {
       console.error(
-        `musubi-opencode unavailable: seat identity is missing or invalid (source: ${resolved.source}${resolved.invalid ? `, ${resolved.invalid}` : ""}); set it in the launcher environment, the plugin options, or the settings RPC`,
+        `musubi-opencode unavailable: seat identity is missing or invalid (source: ${resolved.source}${resolved.invalid ? `, ${resolved.invalid}` : ""}); set it in plugin options, the settings RPC, or the Musubi GUI/TUI`,
       )
     }
     // Machine-level, deliberately not vault storage: where the two Python
@@ -50,7 +50,7 @@ export default Plugin.define({
     // Children get an all-empty env in that case, so the Python runtime
     // reports the seat unavailable rather than half-wired.
     const trusted = () => (resolved.invalid ? {} : config)
-    await ctx.mcp.transform((editor) => {
+    const mcpRegistration = await ctx.mcp.transform((editor) => {
       editor.set("musubi", { type: "local", command: [mcpBinary], environment: childEnv(trusted()) })
     })
 
@@ -171,8 +171,9 @@ export default Plugin.define({
             }
           }
           // Mutate in place: bridge calls recompute their child env, so the
-          // change is live for capture/continuity. The MCP child was spawned
-          // with the old env, hence requiresReload.
+          // change is live for capture/continuity. The MCP transform reads
+          // trusted() on each apply, so reload() respawns the child with the
+          // new env — the documented path after transform state changes.
           Object.assign(config, next)
           resolved.source = "storage"
           resolved.complete = Boolean(config.actor && config.presence && config.zone)
@@ -182,8 +183,15 @@ export default Plugin.define({
           continuityCache.clear()
           continuityHookSeen.clear()
           continuityAppliedCount.clear()
+          let mcpReloaded = false
+          try {
+            await ctx.mcp.reload()
+            mcpReloaded = true
+          } catch (error) {
+            console.error("musubi-opencode mcp reload failed", String(error).slice(0, 200))
+          }
           void rpcRegistration?.events.emit("settingsChanged", { source: "storage" })
-          return { ok: true, requiresReload: true }
+          return { ok: true, requiresReload: !mcpReloaded }
         },
       })
     }
@@ -193,6 +201,7 @@ export default Plugin.define({
       continuityCache.clear()
       continuityHookSeen.clear()
       continuityAppliedCount.clear()
+      await mcpRegistration?.dispose().catch(() => {})
       await rpcRegistration?.dispose().catch(() => {})
       await contextHook.dispose().catch((error) => {
         console.error("musubi-opencode continuity hook disposal failed", String(error).slice(0, 200))

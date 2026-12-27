@@ -1,14 +1,16 @@
 // settings.js — configuration resolution for the musubi-opencode binding.
 //
-// Three layers, newest wins:
+// Three layers, consulted in this order:
 //   1. per-project durable storage (`ctx.storage`), keyed by the project
 //      directory so several vaults on one machine never collide
 //   2. bootstrap seed from `ctx.options` (the opencode.json plugin entry, git)
 //   3. launcher `process.env` — the original published contract, kept forever
 //
-// Whatever wins is persisted under the per-project key, so a seat launched
-// once with the full environment no longer needs it: the shared background
-// service problem (`--standalone`) degrades from requirement to precaution.
+// The first complete, valid winner is persisted under the per-project key.
+// After that, storage owns the config until the settings RPC rewrites it: a
+// later change to options or the launcher is ignored by design. A git seed
+// with an API URL and no token stays in memory until the GUI or TUI adds the
+// token; then storage carries the whole seat and launcher env is unused.
 //
 // The token is a seat secret. It is stored, handed to child processes
 // explicitly, and never returned by any read surface.

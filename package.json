@@ -1,13 +1,17 @@
 {
   "name": "musubi-opencode",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "main": "./index.js",
-  "description": "OpenCode v2 plugin binding for Musubi",
+  "description": "OpenCode v2 plugin binding for Musubi — storage-backed per-project settings, shared RPC contract, GUI settings page, TUI commands",
   "exports": {
-    ".": "./index.js"
+    ".": "./index.js",
+    "./rpc": "./plugin/rpc.js",
+    "./tui": "./tui.js",
+    "./gui-experimental": "./gui/plugin.toml"
   },
+  "files": ["index.js", "tui.js", "plugin", "gui", "README.md"],
   "scripts": {
     "test": "bun test"
   },

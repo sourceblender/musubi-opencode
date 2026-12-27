@@ -35,7 +35,7 @@ Python package requires `musubi-harness>=1.8.0` because that release adds
 `opencode` as a distinct provenance source.
 
 ```sh
-uv tool install 'git+https://github.com/sourceblender/musubi-opencode.git@v0.2.0'
+uv tool install 'git+https://github.com/sourceblender/musubi-opencode.git@v0.3.0'
 command -v musubi-opencode-bridge
 command -v musubi-opencode-mcp
 ```
@@ -43,12 +43,10 @@ command -v musubi-opencode-mcp
 Add the plugin **only to that seat's project-local** `opencode.json` (the
 example assumes the repository was cloned at the shown path). Do not add it to
 the shared `~/.config/opencode/opencode.json`, so each vault resolves its own
-identity. On the very first start you may still launch with
-`opencode --standalone`: the default TUI connects to a shared background
-service whose environment may not contain this seat's token or identity. Once
-a complete identity has been seeded (see Configuration), storage carries it
-and `--standalone` is only a precaution. Restart the seat after the project
-config and launcher are in place.
+identity. The git seed carries actor, presence, zone, API URL, and delivery
+mode. Enter the token once in Settings → Musubi or `/musubi-settings`; after
+that, per-project storage carries the whole seat and the launcher environment
+is unused.
 
 ```json
 {
@@ -67,18 +65,18 @@ config and launcher are in place.
 }
 ```
 
-The `options` block is the git seed (see Configuration); the token belongs in
-the launcher, not in this file.
+The `options` block is the git seed (see Configuration). Keep the token out of
+this file. Enter it once from the GUI or TUI; storage keeps it after that.
 
 ## Configuration
 
 Three layers, consulted in this order: stored config for this project, then
 the plugin `options` seed, then the launcher environment. The first complete
-winner is **persisted to per-project storage**, and from then on storage
-owns the config until the settings RPC rewrites it — so a later change to
-`opencode.json` or the launcher is ignored by design, not applied as a newer
-value. Every start after the first reads the same values regardless of who
-remembers to export what.
+and valid winner is **persisted to per-project storage**, and from then on
+storage owns the config until the settings RPC rewrites it — so a later
+change to `opencode.json` or the launcher is ignored by design, not applied
+as a newer value. A git seed that names an API URL without a token is shown
+in the GUI and TUI but is not stored until the token is entered once.
 
 1. **Per-project storage** — durable, keyed by the project directory, so
    several vaults on one machine carry different identities. Written by the
@@ -88,7 +86,9 @@ remembers to export what.
    project's `opencode.json` (git-tracked): `actor`, `presence`, `zone`,
    `apiUrl`, `deliveryMode`, and optionally `bridgeBin` / `mcpBin`. This is
    the portable seed a fresh clone starts from. Keep the token out of git.
-3. **Launcher environment** — the original contract, still fully supported:
+3. **Launcher environment** — the original contract, still accepted as a
+   first-run fallback. After storage holds the seat, these variables are
+   ignored:
 
 ```sh
 MUSUBI_ACTOR=iris
@@ -116,15 +116,25 @@ the resolved config as an explicit environment — including empty strings for
 absent fields — so a stale value inherited from a shared background service
 cannot shadow this project's choice.
 
-Because resolution no longer depends on the launcher, `opencode --standalone`
-is a **precaution rather than a requirement**: a seat that has completed one
-configured start keeps its identity in per-project storage. Launch standalone
-anyway while several identities share one machine, until each vault has been
-seeded.
+A configured seat does not need `MUSUBI_*` in the launcher or the shared
+background service. Storage carries identity, connection, and token.
 
 The binary paths (`MUSUBI_OPENCODE_BRIDGE_BIN`, `MUSUBI_OPENCODE_MCP_BIN`, or
 the `bridgeBin` / `mcpBin` options) are machine-level and deliberately not
 vault storage: they say where the commands live, not who this seat is.
+
+## Editing settings
+
+- **Desktop:** Settings → Musubi (approve the GUI plugin once; it needs the
+  `server-rpc` capability). Identity, connection, token, and delivery mode.
+- **Terminal:** `/musubi-settings`, or `/musubi` for live status.
+- **Agent / script:** the same `musubi` RPC the page and commands call.
+  ```sh
+  opencode api post "/api/rpc/musubi/settingsGet?location[directory]=/path/to/vault" --data '{"input":{}}'
+  ```
+
+A save writes per-project storage and reloads the MCP child. The token field
+stays empty on read; leave it blank to keep the current token.
 
 ## RPC surface
 
@@ -133,9 +143,11 @@ mode, source layer, `tokenPresent` — no subprocess needed), `settingsGet`, and
 `settingsSet` (partial patches, validated, then persisted; a failed write is a
 typed `write_failed` and changes nothing). On success, bridge calls pick the
 new identity up on the next spawn **and** the cached continuity block is
-invalidated, so no session keeps another actor's memories; the MCP child was
-registered at setup, so it needs a reload. A `settingsChanged` event fires
-after every successful write.
+invalidated, so no session keeps another actor's memories. The plugin then
+calls `ctx.mcp.reload()` so the transform reapplies and the MCP child
+respawns with the new env. `requiresReload` is true only when that reload
+did not complete. A `settingsChanged` event fires after every successful
+write.
 
 ## Verify deployment
 
@@ -149,8 +161,9 @@ after every successful write.
    `source=opencode` event. Repeat the completion notification and confirm the event
    is not duplicated. A subagent turn must not produce one.
 4. After a reviewed write-token canary has verified an exact object ID and
-   readback, set `MUSUBI_DELIVERY_MODE=verified`, restart OpenCode, and
-   complete one new turn. Confirm a verified receipt with the exact object ID.
+   readback, set delivery mode to `verified` in Settings → Musubi or
+   `/musubi-settings`, and complete one new turn. Confirm a verified receipt
+   with the exact object ID.
 5. Exercise `musubi_recent` and `musubi_get` in the owned namespace. Try a
    foreign actor namespace and confirm the tool refuses it. Read
    `~/.local/state/musubi-opencode/degraded.jsonl` if any step fails.

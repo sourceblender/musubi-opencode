@@ -4,6 +4,15 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import plugin from "../plugin/index.js"
 import { settingsKeyFor } from "../plugin/settings.js"
+import { readFileSync } from "node:fs"
+
+test("package exports the server, RPC, TUI, and GUI parts", () => {
+  const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"))
+  expect(pkg.exports["."]).toBe("./index.js")
+  expect(pkg.exports["./rpc"]).toBe("./plugin/rpc.js")
+  expect(pkg.exports["./tui"]).toBe("./tui.js")
+  expect(pkg.exports["./gui-experimental"]).toBe("./gui/plugin.toml")
+})
 
 test("fetches continuity once, applies it to every model request, and disposes the hook", async () => {
   const directory = await mkdtemp(join(tmpdir(), "musubi-opencode-plugin-"))
@@ -83,12 +92,20 @@ test("resolves from env, persists to storage, hands children the identity after 
   let rpcHandlers
   let contextHook
   let rpcDisposed = false
+  let mcpDisposed = false
+  let mcpReloads = 0
   const vault = "/vaults/e2e"
   const context = {
     location: { directory: vault },
     options: { bridgeBin: bridge },
     storage,
-    mcp: { transform: async (cb) => cb({ set: (_n, cfg) => { mcpConfig = cfg } }) },
+    mcp: {
+      transform: async (cb) => {
+        cb({ set: (_n, cfg) => { mcpConfig = cfg } })
+        return { dispose: async () => { mcpDisposed = true } }
+      },
+      reload: async () => { mcpReloads += 1 },
+    },
     session: { hook: async (_name, cb) => { contextHook = cb; return { dispose: async () => {} } }, get: async () => ({ id: "ses_primary" }) },
     event: { async *subscribe({ signal }) { await new Promise((r) => signal.addEventListener("abort", r, { once: true })) } },
     rpc: { register: async (_def, handlers) => { rpcHandlers = handlers; return { events: { emit: async () => {} }, dispose: async () => { rpcDisposed = true } } } },
@@ -121,7 +138,8 @@ test("resolves from env, persists to storage, hands children the identity after 
   // apply a validated patch through the RPC
   const ctxErr = { error: (id, _msg, payload) => ({ [id]: payload }) }
   const set = await rpcHandlers.settingsSet({ config: { deliveryMode: "verified" } }, ctxErr)
-  expect(set).toEqual({ ok: true, requiresReload: true })
+  expect(set).toEqual({ ok: true, requiresReload: false })
+  expect(mcpReloads).toBe(1)
   expect(store.get(settingsKeyFor(vault)).deliveryMode).toBe("verified")
 
   // a bad patch is rejected and does not persist
@@ -143,6 +161,7 @@ test("resolves from env, persists to storage, hands children the identity after 
 
   await cleanup()
   expect(rpcDisposed).toBe(true)
+  expect(mcpDisposed).toBe(true)
 
   for (const key of Object.keys(process.env)) if (key.startsWith("MUSUBI_")) delete process.env[key]
   Object.assign(process.env, saved)
@@ -164,7 +183,7 @@ test("an invalid stored config reaches no child — no token, no half-wiring", a
     location: { directory: "/vaults/broken" },
     options: {},
     storage,
-    mcp: { transform: async (cb) => cb({ set: (_n, cfg) => { mcpConfig = cfg } }) },
+    mcp: { transform: async (cb) => { cb({ set: (_n, cfg) => { mcpConfig = cfg } }); return { dispose: async () => {} } }, reload: async () => {} },
     session: { hook: async () => ({ dispose: async () => {} }), get: async () => ({ id: "ses" }) },
     event: { async *subscribe({ signal }) { await new Promise((r) => signal.addEventListener("abort", r, { once: true })) } },
     rpc: { register: async (_d, handlers) => { rpcHandlers = handlers; return { events: { emit: async () => {} }, dispose: async () => {} } } },
@@ -182,4 +201,53 @@ test("an invalid stored config reaches no child — no token, no half-wiring", a
   await cleanup()
   for (const key of Object.keys(process.env)) if (key.startsWith("MUSUBI_")) delete process.env[key]
   Object.assign(process.env, saved)
+})
+
+test("options seed a seat with no launcher env, and the settings RPC can add the token", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "musubi-opencode-gui-"))
+  const bridge = join(directory, "bridge")
+  await writeFile(bridge, '#!/usr/bin/env node\nprocess.stdin.resume(); process.stdin.on("end", () => process.stdout.write(JSON.stringify({ok:true,text:"actor="+(process.env.MUSUBI_ACTOR||"none")})))\n')
+  await chmod(bridge, 0o755)
+  const store = new Map()
+  const storage = {
+    get: async (k) => (store.has(k) ? JSON.parse(JSON.stringify(store.get(k))) : undefined),
+    set: async (k, v) => { store.set(k, JSON.parse(JSON.stringify(v))) },
+    remove: async (k) => { store.delete(k) },
+  }
+  let rpcHandlers
+  const vault = "/vaults/gui"
+  const context = {
+    location: { directory: vault },
+    options: {
+      bridgeBin: bridge,
+      actor: "iris",
+      presence: "iris/agent",
+      zone: "home",
+      apiUrl: "http://memory.test",
+      deliveryMode: "shadow",
+    },
+    storage,
+    mcp: { transform: async (cb) => { cb({ set: () => {} }); return { dispose: async () => {} } }, reload: async () => {} },
+    session: { hook: async () => ({ dispose: async () => {} }), get: async () => ({ id: "ses" }) },
+    event: { async *subscribe({ signal }) { await new Promise((r) => signal.addEventListener("abort", r, { once: true })) } },
+    rpc: { register: async (_d, handlers) => { rpcHandlers = handlers; return { events: { emit: async () => {} }, dispose: async () => {} } } },
+  }
+  const saved = {}
+  for (const key of Object.keys(process.env)) if (key.startsWith("MUSUBI_")) { saved[key] = process.env[key]; delete process.env[key] }
+  const cleanup = await plugin.setup(context)
+  const before = await rpcHandlers.settingsGet({})
+  expect(before.config.actor).toBe("iris")
+  expect(before.tokenPresent).toBe(false)
+  expect(before.invalid).toBe("connection_config_incomplete")
+  const ctxErr = { error: (id, _msg, payload) => ({ [id]: payload }) }
+  const set = await rpcHandlers.settingsSet({ config: { token: "jwt-gui" } }, ctxErr)
+  expect(set).toEqual({ ok: true, requiresReload: false })
+  expect(store.get(settingsKeyFor(vault)).token).toBe("jwt-gui")
+  const after = await rpcHandlers.settingsGet({})
+  expect(after.tokenPresent).toBe(true)
+  expect("token" in after.config).toBe(false)
+  await cleanup()
+  for (const key of Object.keys(process.env)) if (key.startsWith("MUSUBI_")) delete process.env[key]
+  Object.assign(process.env, saved)
+  await rm(directory, { recursive: true, force: true })
 })

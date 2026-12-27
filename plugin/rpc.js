@@ -1,5 +1,6 @@
 // rpc.js — the typed contract between the musubi binding and every client:
-// the agent, HTTP callers, and (phase two) GUI/TUI surfaces.
+// the GUI settings page, the TUI commands, the agent, and HTTP callers.
+// Exported as "./rpc" so clients import the contract without the implementation.
 //
 // Inside OpenCode the host resolves @opencode/plugin/rpc; under bare Node or
 // bun test the dynamic import may fail and an identity shim keeps the module
@@ -82,8 +83,9 @@ export const Musubi = Rpc.define({
     },
     // Partial patch; missing keys keep their current value. Validated with
     // the same rules the Python runtime applies, then persisted for this
-    // project. Bridge calls pick the change up immediately; the MCP child
-    // was registered at setup, so it needs a reload.
+    // project. Bridge calls pick the change up immediately; a successful
+    // MCP reload respawns the child with the new env. requiresReload is
+    // true only when that reload did not complete.
     settingsSet: {
       input: {
         type: "object",
