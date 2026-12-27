@@ -1,14 +1,16 @@
 import { spawn } from "node:child_process"
 import { Plugin } from "@opencode/plugin"
 import { completedTurn } from "./turn.js"
+import { resolveMusubi, childEnv, validateConfig } from "./settings.js"
+import { Musubi } from "./rpc.js"
 
-const BRIDGE_TIMEOUT_MS = 28_000
+const BRIDGE_TIMEOUT_MS = 45_000
 const MAX_CONTINUITY_SESSIONS = 200
 
-function bridge(request) {
-  const binary = process.env.MUSUBI_OPENCODE_BRIDGE_BIN || "musubi-opencode-bridge"
+function bridge(request, binary, config) {
+  const env = { ...process.env, ...childEnv(config) }
   return new Promise((resolve, reject) => {
-    const child = spawn(binary, [], { stdio: ["pipe", "pipe", "pipe"], shell: false })
+    const child = spawn(binary, [], { stdio: ["pipe", "pipe", "pipe"], shell: false, env })
     let output = ""
     let error = ""
     const timer = setTimeout(() => child.kill("SIGKILL"), BRIDGE_TIMEOUT_MS)
@@ -29,12 +31,23 @@ function bridge(request) {
 export default Plugin.define({
   id: "musubi-opencode",
   async setup(ctx) {
-    if (!process.env.MUSUBI_ACTOR || !process.env.MUSUBI_PRESENCE || !process.env.MUSUBI_ZONE) {
-      console.error("musubi-opencode unavailable: seat identity is missing; launch OpenCode with --standalone from the seat launcher")
+    const resolved = await resolveMusubi(ctx)
+    const config = resolved.config
+    if (!resolved.complete) {
+      console.error(
+        `musubi-opencode unavailable: seat identity is missing or invalid (source: ${resolved.source}${resolved.invalid ? `, ${resolved.invalid}` : ""}); set it in the launcher environment, the plugin options, or the settings RPC`,
+      )
     }
-    const mcpBinary = process.env.MUSUBI_OPENCODE_MCP_BIN || "musubi-opencode-mcp"
+    // Machine-level, deliberately not vault storage: where the two Python
+    // commands live. Options first, then the legacy launcher vars.
+    const bridgeBinary = ctx.options?.bridgeBin || process.env.MUSUBI_OPENCODE_BRIDGE_BIN || "musubi-opencode-bridge"
+    const mcpBinary = ctx.options?.mcpBin || process.env.MUSUBI_OPENCODE_MCP_BIN || "musubi-opencode-mcp"
+    // Children get the resolved identity explicitly, recomputed per call so a
+    // settingsSet lands on the next bridge spawn without a reload. Absent
+    // fields are set to empty strings, so a stale launcher value inherited
+    // from a shared service cannot shadow this project's choice.
     await ctx.mcp.transform((editor) => {
-      editor.set("musubi", { type: "local", command: [mcpBinary] })
+      editor.set("musubi", { type: "local", command: [mcpBinary], environment: childEnv(config) })
     })
 
     const continuityCache = new Map()
@@ -46,7 +59,7 @@ export default Plugin.define({
         cached = (async () => {
           const session = await ctx.session.get({ sessionID: event.sessionID })
           if (session.parentID) return null
-          const result = await bridge({ action: "continuity" })
+          const result = await bridge({ action: "continuity" }, bridgeBinary, config)
           if (!result.ok || typeof result.text !== "string" || !result.text.trim()) {
             throw new Error(result.detail || "empty_block")
           }
@@ -97,7 +110,7 @@ export default Plugin.define({
             if (!turn) continue
             const key = `${turn.session_id}:${turn.user_id}`
             if (captured.has(key)) continue
-            const result = await bridge({ action: "capture", turn })
+            const result = await bridge({ action: "capture", turn }, bridgeBinary, config)
             if (!result.ok) {
               console.error("musubi-opencode capture unavailable", result.detail || "unknown")
               continue
@@ -112,11 +125,65 @@ export default Plugin.define({
         if (!controller.signal.aborted) console.error("musubi-opencode events unavailable", String(error).slice(0, 200))
       }
     })()
+
+    let rpcRegistration = null
+    if (ctx.rpc) {
+      rpcRegistration = await ctx.rpc.register(Musubi, {
+        status: async () => {
+          const configured = resolved.complete && !resolved.invalid
+          const result = {
+            summary: configured
+              ? `Musubi is wired as ${config.presence} in zone ${config.zone} (${config.deliveryMode ?? "shadow"} delivery, source: ${resolved.source}).`
+              : `Musubi is not configured (source: ${resolved.source}${resolved.invalid ? `, ${resolved.invalid}` : ""}).`,
+            configured,
+            source: resolved.source,
+            tokenPresent: Boolean(config.token),
+          }
+          if (configured)
+            Object.assign(result, { actor: config.actor, presence: config.presence, zone: config.zone, deliveryMode: config.deliveryMode ?? "shadow" })
+          return result
+        },
+        settingsGet: async () => {
+          const { token, ...publicConfig } = config
+          const result = { source: resolved.source, tokenPresent: Boolean(token), config: publicConfig }
+          if (resolved.invalid) result.invalid = resolved.invalid
+          return result
+        },
+        settingsSet: async (input, context) => {
+          const patch = input?.config ?? {}
+          const next = { ...config }
+          for (const [key, value] of Object.entries(patch)) if (value !== undefined) next[key] = value
+          try {
+            validateConfig(next)
+          } catch (e) {
+            return context.error("rejected", "Invalid config", { reason: e.message })
+          }
+          // Mutate in place: bridge calls recompute their child env, so the
+          // change is live for capture/continuity. The MCP child was spawned
+          // with the old env, hence requiresReload.
+          Object.assign(config, next)
+          resolved.source = "storage"
+          resolved.complete = Boolean(config.actor && config.presence && config.zone)
+          resolved.invalid = null
+          if (resolved.key) {
+            try {
+              await ctx.storage.set(resolved.key, { ...config })
+            } catch {
+              // persistence failed; this session still runs on the new values
+            }
+          }
+          void rpcRegistration?.events.emit("settingsChanged", { source: "storage" })
+          return { ok: true, requiresReload: true }
+        },
+      })
+    }
+
     return async () => {
       controller.abort()
       continuityCache.clear()
       continuityHookSeen.clear()
       continuityAppliedCount.clear()
+      await rpcRegistration?.dispose().catch(() => {})
       await contextHook.dispose().catch((error) => {
         console.error("musubi-opencode continuity hook disposal failed", String(error).slice(0, 200))
       })

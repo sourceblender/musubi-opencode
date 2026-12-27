@@ -35,17 +35,20 @@ Python package requires `musubi-harness>=1.8.0` because that release adds
 `opencode` as a distinct provenance source.
 
 ```sh
-uv tool install 'git+https://github.com/sourceblender/musubi-opencode.git@v0.1.1'
+uv tool install 'git+https://github.com/sourceblender/musubi-opencode.git@v0.2.0'
 command -v musubi-opencode-bridge
 command -v musubi-opencode-mcp
 ```
 
 Add the plugin **only to that seat's project-local** `opencode.json` (the
 example assumes the repository was cloned at the shown path). Do not add it to
-the shared `~/.config/opencode/opencode.json`. Launch the seat with
+the shared `~/.config/opencode/opencode.json`, so each vault resolves its own
+identity. On the very first start you may still launch with
 `opencode --standalone`: the default TUI connects to a shared background
-service whose environment does not contain this seat's token or identity.
-Restart the seat after the project config and launcher are in place.
+service whose environment may not contain this seat's token or identity. Once
+a complete identity has been seeded (see Configuration), storage carries it
+and `--standalone` is only a precaution. Restart the seat after the project
+config and launcher are in place.
 
 ```json
 {
@@ -53,8 +56,21 @@ Restart the seat after the project config and launcher are in place.
 }
 ```
 
-The launcher supplies all of these values as process environment, never in
-`opencode.json` or this repository:
+## Configuration
+
+Three layers, newest wins. The winner is persisted to per-project storage on
+first load, so every later start reads the same values regardless of who
+remembers to export what.
+
+1. **Per-project storage** — durable, keyed by the project directory, so
+   several vaults on one machine carry different identities. Written by the
+   settings RPC (and seeded automatically the first time any lower layer
+   supplies a complete identity).
+2. **Plugin options** — the `options` object on this plugin's entry in the
+   project's `opencode.json` (git-tracked): `actor`, `presence`, `zone`,
+   `apiUrl`, `deliveryMode`, and optionally `bridgeBin` / `mcpBin`. This is
+   the portable seed a fresh clone starts from. Keep the token out of git.
+3. **Launcher environment** — the original contract, still fully supported:
 
 ```sh
 MUSUBI_ACTOR=iris
@@ -65,13 +81,38 @@ MUSUBI_TOKEN=<seat-specific-jwt>
 MUSUBI_DELIVERY_MODE=shadow
 ```
 
-The `MUSUBI_*` identity triple is all-or-nothing. The adapter refuses a
-missing or mismatched identity. The JWT's unverified presence and write-scope
-claims are checked locally before a remote request; the Musubi server remains
-the authority for validity. Local enqueue subprocesses receive no endpoint or
-token. For an OpenCode process whose `PATH` does not expose the two Python
-commands, set `MUSUBI_OPENCODE_BRIDGE_BIN` and
-`MUSUBI_OPENCODE_MCP_BIN` to their absolute paths in the launcher.
+The `MUSUBI_*` identity triple is all-or-nothing, and the API URL/token pair
+must be both or neither; the plugin validates a candidate with the same rules
+as the Python runtime before storing it, so nothing storable can break the
+next bridge call. The JWT's unverified presence and write-scope claims are
+checked locally before a remote request; the Musubi server remains the
+authority for validity. Local enqueue subprocesses receive no endpoint or
+token.
+
+**The token never leaves the server.** `settingsGet` returns the config with
+`token` omitted and a `tokenPresent` boolean instead, so RPC and log callers
+cannot leak it. Children (the bridge subprocess and the MCP server) receive
+the resolved config as an explicit environment — including empty strings for
+absent fields — so a stale value inherited from a shared background service
+cannot shadow this project's choice.
+
+Because resolution no longer depends on the launcher, `opencode --standalone`
+is a **precaution rather than a requirement**: a seat that has completed one
+configured start keeps its identity in per-project storage. Launch standalone
+anyway while several identities share one machine, until each vault has been
+seeded.
+
+The binary paths (`MUSUBI_OPENCODE_BRIDGE_BIN`, `MUSUBI_OPENCODE_MCP_BIN`, or
+the `bridgeBin` / `mcpBin` options) are machine-level and deliberately not
+vault storage: they say where the commands live, not who this seat is.
+
+## RPC surface
+
+The binding registers a `musubi` RPC with `status` (wired as whom, in what
+mode, source layer, `tokenPresent` — no subprocess needed), `settingsGet`, and
+`settingsSet` (partial patches, validated, persisted; bridge calls pick
+changes up on the next spawn, the MCP child needs a reload). A
+`settingsChanged` event fires after every successful write.
 
 ## Verify deployment
 

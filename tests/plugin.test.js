@@ -3,6 +3,7 @@ import { mkdtemp, writeFile, chmod, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import plugin from "../plugin/index.js"
+import { settingsKeyFor } from "../plugin/settings.js"
 
 test("fetches continuity once, applies it to every model request, and disposes the hook", async () => {
   const directory = await mkdtemp(join(tmpdir(), "musubi-opencode-plugin-"))
@@ -64,4 +65,68 @@ test("fetches continuity once, applies it to every model request, and disposes t
     }
     await rm(directory, { recursive: true, force: true })
   }
+})
+
+test("resolves from env, persists to storage, hands children the identity after the launcher env is gone, and applies a validated patch", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "musubi-opencode-e2e-"))
+  const bridge = join(directory, "bridge")
+  await writeFile(bridge, '#!/usr/bin/env node\nprocess.stdin.resume(); process.stdin.on("end", () => process.stdout.write(JSON.stringify({ok:true,text:"actor="+(process.env.MUSUBI_ACTOR||"none")})))\n')
+  await chmod(bridge, 0o755)
+
+  const store = new Map()
+  const storage = {
+    get: async (k) => (store.has(k) ? JSON.parse(JSON.stringify(store.get(k))) : undefined),
+    set: async (k, v) => { store.set(k, JSON.parse(JSON.stringify(v))) },
+    remove: async (k) => { store.delete(k) },
+  }
+  let mcpConfig
+  let rpcHandlers
+  let contextHook
+  let rpcDisposed = false
+  const vault = "/vaults/e2e"
+  const context = {
+    location: { directory: vault },
+    options: { bridgeBin: bridge },
+    storage,
+    mcp: { transform: async (cb) => cb({ set: (_n, cfg) => { mcpConfig = cfg } }) },
+    session: { hook: async (_name, cb) => { contextHook = cb; return { dispose: async () => {} } }, get: async () => ({ id: "ses_primary" }) },
+    event: { async *subscribe({ signal }) { await new Promise((r) => signal.addEventListener("abort", r, { once: true })) } },
+    rpc: { register: async (_def, handlers) => { rpcHandlers = handlers; return { events: { emit: async () => {} }, dispose: async () => { rpcDisposed = true } } } },
+  }
+
+  const saved = Object.fromEntries(["MUSUBI_ACTOR", "MUSUBI_PRESENCE", "MUSUBI_ZONE", "MUSUBI_TOKEN"].map((k) => [k, process.env[k]]))
+  Object.assign(process.env, { MUSUBI_ACTOR: "e2e", MUSUBI_PRESENCE: "e2e/agent", MUSUBI_ZONE: "home", MUSUBI_TOKEN: "jwt-abc" })
+  const cleanup = await plugin.setup(context)
+
+  // setup persisted the launcher identity into per-project storage
+  expect(store.has(settingsKeyFor(vault))).toBe(true)
+  // the MCP child config carries the identity explicitly
+  expect(mcpConfig.environment.MUSUBI_ACTOR).toBe("e2e")
+
+  // settingsGet never leaks the token
+  const got = await rpcHandlers.settingsGet({})
+  expect(got.tokenPresent).toBe(true)
+  expect("token" in got.config).toBe(false)
+
+  // even after the launcher env is gone, a bridge call still receives the identity
+  for (const k of ["MUSUBI_ACTOR", "MUSUBI_PRESENCE", "MUSUBI_ZONE"]) delete process.env[k]
+  const request = { sessionID: "ses_primary", system: [] }
+  await contextHook(request)
+  expect(request.system).toEqual([{ type: "text", text: "actor=e2e" }])
+
+  // apply a validated patch through the RPC
+  const ctxErr = { error: (_id, _msg, payload) => ({ rejected: payload }) }
+  const set = await rpcHandlers.settingsSet({ config: { deliveryMode: "verified" } }, ctxErr)
+  expect(set).toEqual({ ok: true, requiresReload: true })
+  expect(store.get(settingsKeyFor(vault)).deliveryMode).toBe("verified")
+
+  // a bad patch is rejected and does not persist
+  const bad = await rpcHandlers.settingsSet({ config: { actor: "Bad Actor" } }, ctxErr)
+  expect(bad.rejected.reason).toContain("identity_config_invalid")
+
+  await cleanup()
+  expect(rpcDisposed).toBe(true)
+
+  for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v }
+  await rm(directory, { recursive: true, force: true })
 })
