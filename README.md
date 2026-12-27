@@ -9,9 +9,16 @@ canonical five-tool memory facade.
 
 - Captures a completed **primary** OpenCode user/assistant turn after
   `session.execution.succeeded`. It excludes reasoning, tool outputs, system messages, failed
-  turns, interrupted turns, and subagent sessions. Visible text before and
-  after tool calls is retained. The stable event ID makes repeat completion
-  events idempotent.
+  turns, interrupted turns, and subagent sessions. Only the final visible reply is paired with the user
+  message. Stable event IDs keep repeat completion events idempotent.
+- Include `[no-memory]` in a user message to skip automatic capture of that
+  pair. Use `[no-memory-session]` to skip that pair and subsequent pairs in
+  this session. The plugin remembers this choice in host storage when it
+  sees the marker in user context on a successful completion.
+- Before calling the bridge, skip pairs containing common credential patterns,
+  private key headers or inline base64 data URLs. Detection is heuristic.
+  These controls do not erase prior memories, block recall, disable explicit
+  tool calls or change the host transcript.
 - Adds a bounded, clearly labeled recent chronology to each primary model
   request. OpenCode rebuilds request system parts after each step; the plugin
   caches one retrieval per session within a plugin instance and applies it

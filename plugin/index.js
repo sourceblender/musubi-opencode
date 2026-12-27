@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process"
 import { Plugin } from "@opencode/plugin"
-import { completedTurn } from "./turn.js"
+import { automaticTurn } from "./turn.js"
 import { resolveMusubi, childEnv, validateConfig } from "./settings.js"
 import { Musubi } from "./rpc.js"
 import { registerPluginSkill } from "./skills.js"
@@ -112,7 +112,7 @@ export default Plugin.define({
             const session = await ctx.session.get({ sessionID })
             if (session.parentID) continue
             const messages = await ctx.session.context({ sessionID })
-            const turn = completedTurn(session, messages)
+            const turn = await automaticTurn(session, messages, ctx.storage)
             if (!turn) continue
             const key = `${turn.session_id}:${turn.user_id}`
             if (captured.has(key)) continue
