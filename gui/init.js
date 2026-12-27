@@ -125,6 +125,12 @@ module.exports = plugin.defineWindow((ctx) => {
             ]);
           return ui.col({ gap: 16, w: "full" }, [
             ui.text(`Active configuration source: ${state.source}`, { size: 12, color: "text-weak" }),
+            state.source === "none"
+              ? ui.text(
+                  `Nothing is configured for this location (${rpcOptions ? rpcOptions.directory : "the server's default location — no location option reached this page"}); a git seed with no token yet also shows here. Greyed fields are examples, not values.`,
+                  { size: 12, color: "status-warning" },
+                )
+              : null,
             state.invalid ? ui.text(state.invalid, { size: 12, color: "status-danger" }) : null,
             ui.settingsList({ title: "Identity" }, [
               row("actor", "Actor", "Lowercase id of this seat", editors.actor, { placeholder: "iris" }),
