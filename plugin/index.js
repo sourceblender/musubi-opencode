@@ -1,3 +1,4 @@
+import { submittedRecall } from "./recall.js"
 import { spawn } from "node:child_process"
 import { Plugin } from "@opencode/plugin"
 import { automaticTurn } from "./turn.js"
@@ -8,13 +9,13 @@ import { registerPluginSkill } from "./skills.js"
 const BRIDGE_TIMEOUT_MS = 45_000
 const MAX_CONTINUITY_SESSIONS = 200
 
-function bridge(request, binary, config) {
+function bridge(request, binary, config, timeout = BRIDGE_TIMEOUT_MS) {
   const env = { ...process.env, ...childEnv(config) }
   return new Promise((resolve, reject) => {
     const child = spawn(binary, [], { stdio: ["pipe", "pipe", "pipe"], shell: false, env })
     let output = ""
     let error = ""
-    const timer = setTimeout(() => child.kill("SIGKILL"), BRIDGE_TIMEOUT_MS)
+    const timer = setTimeout(() => child.kill("SIGKILL"), timeout)
     child.stdout.setEncoding("utf8")
     child.stderr.setEncoding("utf8")
     child.stdout.on("data", (chunk) => { output += chunk.slice(0, 256_000) })
@@ -25,7 +26,8 @@ function bridge(request, binary, config) {
       if (code !== 0) return reject(new Error(`bridge_exit_${code}: ${error.slice(0, 200)}`))
       try { resolve(JSON.parse(output)) } catch { reject(new Error("bridge_response_invalid")) }
     })
-    child.stdin.end(JSON.stringify(request))
+    child.stdin.on("error", reject)
+    child.stdin.end(JSON.stringify(request) + "\n")
   })
 }
 
@@ -56,10 +58,19 @@ export default Plugin.define({
       editor.set("musubi", { type: "local", command: [mcpBinary], environment: childEnv(trusted()) })
     })
 
+    const recall = submittedRecall(ctx, request => bridge(request, mcpBinary, trusted(), 8000))
     const continuityCache = new Map()
     const continuityHookSeen = new Set()
     const continuityAppliedCount = new Map()
     const contextHook = await ctx.session.hook("context", async (event) => {
+      if (ctx.options?.submittedRecall === true && resolved.complete && !resolved.invalid && config.apiUrl && config.token) {
+        try {
+          const session = await ctx.session.get({ sessionID: event.sessionID })
+          if (!session.parentID) await recall.apply(event)
+        } catch {
+          // Optional retrieval must never block the turn or log request text.
+        }
+      }
       let cached = continuityCache.get(event.sessionID)
       if (!cached) {
         cached = (async () => {
@@ -185,6 +196,7 @@ export default Plugin.define({
           resolved.invalid = null
           // Continuity blocks are actor-scoped retrievals; a changed identity
           // invalidates every cached block, not just future bridge calls.
+          recall.clear()
           continuityCache.clear()
           continuityHookSeen.clear()
           continuityAppliedCount.clear()
@@ -203,6 +215,7 @@ export default Plugin.define({
 
     return async () => {
       controller.abort()
+      recall.clear()
       continuityCache.clear()
       continuityHookSeen.clear()
       continuityAppliedCount.clear()

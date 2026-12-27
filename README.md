@@ -208,3 +208,18 @@ not implement its own outbox, memory API, or namespace policy.
 ### Desktop recovery
 
 If the Desktop server returns an empty seat but the settings page receives project options with a location, it offers an unsaved draft. Review the project identity and server address, enter the token here and save. The page never imports a token from the project. Stored settings take priority. If no project options reach the page, check the project path and enter the settings manually. CLI status alone cannot confirm Desktop configuration.
+
+### Submitted composer recall
+
+Set `submittedRecall` to `true` in the plugin options to enable the prefix.
+Start a submitted primary message with `[recall: portrait lighting]` followed
+by the question. Only the bracketed search terms go to the owned Musubi
+namespace for fast search. No draft listener runs. Keep queries short (up
+to 240 characters) and free of secrets. The local search tool receives the
+query as a command argument. The usual completed-turn capture policy still
+applies to the full exchange. Use `[no-memory]` or `[no-memory-session]`
+to suppress recall and capture. Existing session continuity is separate.
+
+Up to three short excerpts are attached as untrusted background for that
+turn. Repeated model calls reuse the lookup. Missing results or a failed
+lookup leave the normal request intact.

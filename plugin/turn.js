@@ -51,7 +51,7 @@ const sensitive = [
   /data:[^,\s]+;base64,/i,
 ]
 
-function excluded(text) {
+export function excluded(text) {
   return sensitive.some(pattern => pattern.test(text))
 }
 
