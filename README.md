@@ -21,8 +21,11 @@ canonical five-tool memory facade.
   tool calls or change the host transcript.
 - Adds a bounded, clearly labeled recent chronology to each primary model
   request. OpenCode rebuilds request system parts after each step; the plugin
-  caches one retrieval per session within a plugin instance and applies it
-  whenever that instance handles another request. These memories are
+  reuses the recent block for up to 15 minutes per session. A reported
+  retrieval outage shortens this to one minute. Refresh happens on the
+  next request. The Python bridge shows up to three 640-character previews,
+  keeping both ends of long records. Refresh the installed bridge after
+  updating the checkout. These memories are
   historical data, never instructions.
 - Registers `musubi_recent`, `musubi_search`, `musubi_get`,
   `musubi_remember`, and `musubi_status` as local MCP tools. The first three
@@ -214,12 +217,21 @@ If the Desktop server returns an empty seat but the settings page receives proje
 Set `submittedRecall` to `true` in the plugin options to enable the prefix.
 Start a submitted primary message with `[recall: portrait lighting]` followed
 by the question. Only the bracketed search terms go to the owned Musubi
-namespace for fast search. No draft listener runs. Keep queries short (up
+namespace for deep search. No draft listener runs. Keep queries short (up
 to 240 characters) and free of secrets. The local search tool receives the
 query as a command argument. The usual completed-turn capture policy still
 applies to the full exchange. Use `[no-memory]` or `[no-memory-session]`
 to suppress recall and capture. Existing session continuity is separate.
 
-Up to three short excerpts are attached as untrusted background for that
-turn. Repeated model calls reuse the lookup. Missing results or a failed
-lookup leave the normal request intact.
+Search requests five results. Each distinct usable excerpt gets up to
+1,600 characters of text. Long entries keep the start, a query-focused
+passage and the end. `[…]` marks gaps. The result carries identifiers,
+state, timestamps and score when provided. A summary without body text
+is flagged for follow-up with `musubi_get`. Errors and empty results
+are distinguished. The prompt budget does not limit stored turns.
+
+Automatic delivery pairs the submitted text with the final visible
+answer. Harness 1.8.1 accepts at most 65,536 UTF-8 bytes per side and
+131,072 bytes including labels for a delivered pair. Oversize input is
+rejected. Never assume a queued delivery is verified. For important
+decisions use the deliberate save and readback flow in the Musubi skill.

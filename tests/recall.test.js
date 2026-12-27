@@ -23,8 +23,8 @@ test("searches once per submitted request and sends only the selected terms", as
   const {send, run, calls} = fixture()
   send("[recall: blue lamp] private instructions")
   const [a,b] = await Promise.all([run(),run()])
-  expect(calls).toEqual([{name:"musubi_search", arguments:{query:"blue lamp", mode:"fast",limit:3}}])
-  expect(JSON.parse(a[0].text.split("\n")[1])).toEqual(["a","b","c".repeat(180)])
+  expect(calls).toEqual([{name:"musubi_search", arguments:{query:"blue lamp", mode:"deep",limit:5}}])
+  expect(JSON.parse(a[0].text.split("\n")[1]).map(i => i.text)).toEqual(["a","b","c".repeat(300),"d"])
   expect(await run(a)).toEqual(b)
   send("next question")
   expect(await run()).toEqual([])
@@ -40,11 +40,30 @@ test("ordinary messages, opt outs, secrets and malformed prefixes never search",
 test("failed search is optional", async () => {
   const f = fixture(() => { throw Error("offline") })
   f.send("[recall: lamp]")
-  expect(await f.run()).toEqual([])
+  expect((await f.run())[0].text).toContain("unavailable")
 })
 test("changing seat invalidates results in flight", async () => {
   const f = fixture(() => { f.recall.clear(); return {result:{structuredContent:{result:[{title:"prior seat"}]}}} })
   f.send("[recall: lamp]")
   expect(await f.run()).toEqual([])
   expect(f.calls.length).toBe(1)
+})
+
+test("preserves matching evidence, outcome and addresses even when a short title exists", async () => {
+  const row = {object_id:"id", plane:"episodic", namespace:"iris/agent/episodic", state:"active", score:0.9,
+    title:"Old headline", content:"First. " + "a ".repeat(1300) + "boat count corrected" + " b".repeat(1400) + " Final."}
+  const f = fixture(() => ({result:{structuredContent:{result:{results:[row], degraded:true}}}}))
+  f.send("[recall: boat count]")
+  const [header, body] = (await f.run())[0].text.split("\n")
+  expect(header).toContain("warning")
+  const [item] = JSON.parse(body)
+  expect(item).toMatchObject({object_id:"id", plane:"episodic", namespace:row.namespace, state:"active", score:0.9})
+  expect(item.text.length).toBeLessThanOrEqual(1600)
+  for (const word of ["First.", "[…]", "boat count corrected", "Final."]) expect(item.text).toContain(word)
+})
+
+test("a harmless headline cannot override redaction of the stored text", async () => {
+  const f = fixture(() => ({result:{structuredContent:{result:[{title:"hidden",content:"[no-memory] private"}]}}}))
+  f.send("[recall: redaction]")
+  expect((await f.run())[0].text).toContain("no usable matches")
 })

@@ -90,6 +90,14 @@ test("fetches continuity once, applies it to every model request, and disposes t
     await contextHook(emptyRequest)
     expect(emptyRequest.system).toEqual([{ type: "text", text: "## Musubi continuity\nRecovered memory." }])
     expect(await Bun.file(calls).text()).toBe("xxx")
+    const now = Date.now
+    try {
+      Date.now = () => now() + 16 * 60_000
+      const later = { sessionID: "ses_primary", system: [] }
+      await contextHook(later)
+      expect(later.system[0].text).toContain("Recovered memory.")
+      expect(await Bun.file(calls).text()).toBe("xxxx")
+    } finally { Date.now = now }
     await cleanup()
     expect(disposed).toBe(true)
   } finally {
@@ -328,7 +336,7 @@ else {
     await hook(first)
     expect(first.system.length).toBe(2)
     expect(first.system[1].text).toContain("Blue lamp")
-    expect(JSON.parse(readFileSync(join(dir,"calls"),"utf8"))).toEqual({query:"blue",mode:"fast",limit:3})
+    expect(JSON.parse(readFileSync(join(dir,"calls"),"utf8"))).toEqual({query:"blue",mode:"deep",limit:5})
   } finally {
     await cleanup?.()
     await rm(dir, {recursive:true,force:true})

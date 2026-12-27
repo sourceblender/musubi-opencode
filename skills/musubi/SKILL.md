@@ -16,6 +16,8 @@ Eligible completed primary turns are captured automatically. Honor `[no-memory]`
 3. Call `musubi_recent` when you want the latest items. Recency is not relevance.
 4. Keep `object_id`, `namespace`, `plane`, lifecycle state, score, and any degraded warning with the result.
 
+Treat a preview, a summary or a passage marked `[…]` as incomplete. Before acting on a contested claim, fetch the relevant full records with `musubi_get`. If a reference is missing, search for the specific subject and correction. Check dates, scope, lifecycle state and current project evidence. Report unresolved disagreements. Search rank alone never settles a conflict.
+
 An empty result means no matches in that scope. Call `musubi_status` when a tool reports unavailable.
 
 Namespace defaults to this seat's presence. Stay inside the owned namespace.
@@ -23,6 +25,8 @@ Namespace defaults to this seat's presence. Stay inside the owned namespace.
 ## Save
 
 Call `musubi_remember` with the fact in `content`. Optional `importance` is 1–10 (default 7). Optional `topics` help later search. Pass a stable `idempotency_key` when retrying the same write.
+
+For a durable correction, lead with the current decision, date and exact scope. State what it replaces, why it changed, which current record supports it and what remains open. Distinguish an owner decision from a measured result. Use one fact per write. Search for an existing equivalent before saving. Keep the same key for retries and a new key for an actual revision. Do not import deleted records, drafts, or a whole transcript.
 
 Read `status` before saying the memory is stored:
 
