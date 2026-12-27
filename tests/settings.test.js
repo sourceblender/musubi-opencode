@@ -94,12 +94,12 @@ test("an incomplete identity is never persisted", async () => {
   expect(store.keys()).toEqual([])
 })
 
-test("a broken winner reports source none with the failed rule", async () => {
+test("a broken winner keeps its source and names the failed rule", async () => {
   const store = makeStorage({
     [`seat-conf/${ENC}`]: { actor: "iris", presence: "iris/agent", zone: "home", token: "t" },
   })
   const r = await resolveMusubi(makeCtx(store), {})
-  expect(r.source).toBe("none")
+  expect(r.source).toBe("storage")
   expect(r.invalid).toBe("connection_config_incomplete")
 })
 

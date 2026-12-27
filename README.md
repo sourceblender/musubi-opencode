@@ -21,6 +21,8 @@ canonical five-tool memory facade.
   `musubi_remember`, and `musubi_status` as local MCP tools. The first three
   and remember are limited to the configured actor's namespace by the shared
   harness, even if a token has a broader read scope.
+- Registers the bundled `musubi` skill at plugin load, so an agent can load
+  how to recall and save memories with those tools.
 - Starts in `shadow` mode. Remote delivery requires an explicit switch to
   `verified` and an exact readback canary. A queued outbox item is not a stored
   memory.
@@ -54,6 +56,7 @@ is unused.
     {
       "package": "/absolute/path/to/musubi-opencode",
       "options": {
+        "location": "/absolute/path/to/vault",
         "actor": "iris",
         "presence": "iris/agent",
         "zone": "home",

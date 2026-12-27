@@ -3,6 +3,7 @@ import { Plugin } from "@opencode/plugin"
 import { completedTurn } from "./turn.js"
 import { resolveMusubi, childEnv, validateConfig } from "./settings.js"
 import { Musubi } from "./rpc.js"
+import { registerPluginSkill } from "./skills.js"
 
 const BRIDGE_TIMEOUT_MS = 45_000
 const MAX_CONTINUITY_SESSIONS = 200
@@ -31,6 +32,7 @@ function bridge(request, binary, config) {
 export default Plugin.define({
   id: "musubi-opencode",
   async setup(ctx) {
+    const skillRegistration = await registerPluginSkill(ctx)
     const resolved = await resolveMusubi(ctx)
     const config = resolved.config
     if (!resolved.complete) {
@@ -134,7 +136,7 @@ export default Plugin.define({
     if (ctx.rpc) {
       rpcRegistration = await ctx.rpc.register(Musubi, {
         status: async () => {
-          const configured = resolved.complete && !resolved.invalid
+          const configured = resolved.complete && !resolved.invalid && Boolean(config.apiUrl && config.token)
           const result = {
             summary: configured
               ? `Musubi is wired as ${config.presence} in zone ${config.zone} (${config.deliveryMode ?? "shadow"} delivery, source: ${resolved.source}).`
@@ -162,13 +164,13 @@ export default Plugin.define({
           } catch (e) {
             return context.error("rejected", "Invalid config", { reason: e.message })
           }
-          if (resolved.key) {
-            try {
-              await ctx.storage.set(resolved.key, { ...next })
-            } catch {
-              // Nothing changed anywhere; say so rather than pretending.
-              return context.error("write_failed", "Storage write failed", { reason: "the per-project settings entry could not be written" })
-            }
+          if (!resolved.key)
+            return context.error("write_failed", "Storage write failed", { reason: "this plugin instance has no project location to persist against" })
+          try {
+            await ctx.storage.set(resolved.key, { ...next })
+          } catch {
+            // Nothing changed anywhere; say so rather than pretending.
+            return context.error("write_failed", "Storage write failed", { reason: "the per-project settings entry could not be written" })
           }
           // Mutate in place: bridge calls recompute their child env, so the
           // change is live for capture/continuity. The MCP transform reads
@@ -201,6 +203,7 @@ export default Plugin.define({
       continuityCache.clear()
       continuityHookSeen.clear()
       continuityAppliedCount.clear()
+      await skillRegistration?.dispose().catch(() => {})
       await mcpRegistration?.dispose().catch(() => {})
       await rpcRegistration?.dispose().catch(() => {})
       await contextHook.dispose().catch((error) => {

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import plugin from "../plugin/index.js"
 import { settingsKeyFor } from "../plugin/settings.js"
+import { skillInfo, registerPluginSkill } from "../plugin/skills.js"
 import { readFileSync } from "node:fs"
 
 test("package exports the server, RPC, TUI, and GUI parts", () => {
@@ -12,6 +13,30 @@ test("package exports the server, RPC, TUI, and GUI parts", () => {
   expect(pkg.exports["./rpc"]).toBe("./plugin/rpc.js")
   expect(pkg.exports["./tui"]).toBe("./tui.js")
   expect(pkg.exports["./gui-experimental"]).toBe("./gui/plugin.toml")
+  expect(pkg.files).toContain("skills")
+})
+
+test("bundled musubi skill registers with the host", async () => {
+  const skill = skillInfo()
+  expect(skill.id).toBe("musubi")
+  expect(skill.name).toBe("Musubi")
+  expect(skill.description).toContain("Musubi")
+  expect(skill.path.startsWith("/")).toBe(true)
+  expect(skill.content).toContain("musubi_remember")
+  expect(skill.content.startsWith("---")).toBe(false)
+
+  let added
+  const registration = await registerPluginSkill({
+    skill: {
+      transform: async (cb) => {
+        cb({ add: (entry) => { added = entry } })
+        return { dispose: async () => {} }
+      },
+    },
+  })
+  expect(added.id).toBe("musubi")
+  expect(typeof registration.dispose).toBe("function")
+  expect(await registerPluginSkill({})).toBe(null)
 })
 
 test("fetches continuity once, applies it to every model request, and disposes the hook", async () => {
@@ -196,7 +221,7 @@ test("an invalid stored config reaches no child — no token, no half-wiring", a
   expect(mcpConfig.environment.MUSUBI_ACTOR).toBe("")
   const status = await rpcHandlers.status({})
   expect(status.configured).toBe(false)
-  expect(status.source).toBe("none")
+  expect(status.source).toBe("storage")
   expect(status.invalid ?? (await rpcHandlers.settingsGet({})).invalid).toBe("connection_config_incomplete")
   await cleanup()
   for (const key of Object.keys(process.env)) if (key.startsWith("MUSUBI_")) delete process.env[key]

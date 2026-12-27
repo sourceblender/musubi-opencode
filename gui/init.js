@@ -15,6 +15,19 @@ module.exports = plugin.defineWindow((ctx) => {
       ? { directory: ctx.options.location }
       : undefined;
 
+  // Desktop RpcAsync puts the HTTP body `{ output }` in res.json. Unwrap it
+  // until the host returns the method payload directly.
+  function rpcBody(res) {
+    const json = res.json ?? {};
+    return json.output && typeof json.output === "object" ? json.output : json;
+  }
+
+  function rpcError(res, fallback) {
+    const reason = res.json?.data?.reason;
+    const message = res.error ?? fallback;
+    return reason ? `${message}: ${reason}` : message;
+  }
+
   const editors = {
     actor: ctx.CreateEditor(""),
     presence: ctx.CreateEditor(""),
@@ -37,7 +50,8 @@ module.exports = plugin.defineWindow((ctx) => {
     task.spawn(async () => {
       const res = await Server.RpcAsync("musubi", "settingsGet", {}, rpcOptions);
       if (res.ok) {
-        const s = res.json.config ?? {};
+        const body = rpcBody(res);
+        const s = body.config ?? {};
         editors.actor.SetText(typeof s.actor === "string" ? s.actor : "");
         editors.presence.SetText(typeof s.presence === "string" ? s.presence : "");
         editors.apiUrl.SetText(typeof s.apiUrl === "string" ? s.apiUrl : "");
@@ -45,9 +59,9 @@ module.exports = plugin.defineWindow((ctx) => {
         state = {
           ...state,
           phase: "ready",
-          source: res.json.source ?? "none",
-          invalid: res.json.invalid ?? "",
-          tokenPresent: res.json.tokenPresent === true,
+          source: body.source ?? "none",
+          invalid: body.invalid ?? "",
+          tokenPresent: body.tokenPresent === true,
           zone: s.zone === "work" ? "work" : "home",
           deliveryMode: s.deliveryMode === "verified" ? "verified" : "shadow",
           error: "",
@@ -78,12 +92,12 @@ module.exports = plugin.defineWindow((ctx) => {
       if (res.ok) {
         state = {
           ...state,
-          note: res.json?.requiresReload ? "Saved. Reload the plugin to refresh the MCP child." : "Saved.",
+          note: rpcBody(res).requiresReload ? "Saved. Reload the plugin to refresh the MCP child." : "Saved.",
           error: "",
         };
         load();
       } else {
-        state = { ...state, note: "", error: res.error ?? "Save rejected." };
+        state = { ...state, note: "", error: rpcError(res, "Save rejected.") };
       }
       changed.Fire();
     });
@@ -127,7 +141,7 @@ module.exports = plugin.defineWindow((ctx) => {
             ui.text(`Active configuration source: ${state.source}`, { size: 12, color: "text-weak" }),
             state.source === "none"
               ? ui.text(
-                  `Nothing is configured for this location (${rpcOptions ? rpcOptions.directory : "the server's default location — no location option reached this page"}); a git seed with no token yet also shows here. Greyed fields are examples, not values.`,
+                  `Nothing is configured for this location (${rpcOptions ? rpcOptions.directory : "the server's default location — no location option reached this page"}). Greyed fields are examples, not values.`,
                   { size: 12, color: "status-warning" },
                 )
               : null,

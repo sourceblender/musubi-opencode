@@ -11,7 +11,7 @@
     "./tui": "./tui.js",
     "./gui-experimental": "./gui/plugin.toml"
   },
-  "files": ["index.js", "tui.js", "plugin", "gui", "README.md"],
+  "files": ["index.js", "tui.js", "plugin", "gui", "skills", "README.md"],
   "scripts": {
     "test": "bun test"
   },

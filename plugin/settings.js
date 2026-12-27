@@ -146,8 +146,8 @@ export async function resolveMusubi(ctx, processEnv = process.env) {
     }
   }
 
-  // Validate before anything reads the result; an invalid winner behaves like
-  // none so the surfaces still show the candidate, never a half-config.
+  // Validate before anything reads the result. Keep the originating source
+  // so a seeded-but-incomplete seat is not reported as unconfigured.
   let invalid = null;
   try {
     validateConfig(config);
@@ -166,5 +166,5 @@ export async function resolveMusubi(ctx, processEnv = process.env) {
     }
   }
 
-  return { config, source: invalid ? "none" : source, key, complete, invalid };
+  return { config, source, key, complete, invalid };
 }

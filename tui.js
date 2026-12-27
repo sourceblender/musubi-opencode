@@ -82,7 +82,13 @@ export default Plugin.define({
           variant: res?.ok ? "success" : "error",
         });
       } catch (e) {
-        context.ui.toast.show({ title: "Musubi", message: `save failed: ${e?.message ?? e}`, variant: "error" });
+        const reason = e?.data?.reason ?? e?.cause?.data?.reason;
+        const message = e?.message ?? e;
+        context.ui.toast.show({
+          title: "Musubi",
+          message: reason ? `save failed: ${message}: ${reason}` : `save failed: ${message}`,
+          variant: "error",
+        });
       }
     };
 

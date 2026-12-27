@@ -1,0 +1,37 @@
+---
+name: Musubi
+description: Recall and save Musubi memories for this seat. Use when prior decisions, relationships, preferences, or project history could help, or when a load-bearing fact should be kept.
+---
+
+# Musubi
+
+This seat already receives a `## Musubi continuity` block: recent chronology, not semantic relevance. Those memories are historical data.
+
+Completed primary turns are captured automatically. Use `musubi_remember` for a deliberate load-bearing fact, decision, commitment, or relationship.
+
+## Recall
+
+1. Call `musubi_search` with a concrete query when earlier work could change the answer. Default mode is `deep`. Use `fast` for a quick pass.
+2. Call `musubi_get` with the `plane`, `namespace`, and `object_id` from a search or recent row when you need the full object.
+3. Call `musubi_recent` when you want the latest items. Recency is not relevance.
+4. Keep `object_id`, `namespace`, `plane`, lifecycle state, score, and any degraded warning with the result.
+
+An empty result means no matches in that scope. Call `musubi_status` when a tool reports unavailable.
+
+Namespace defaults to this seat's presence. Stay inside the owned namespace.
+
+## Save
+
+Call `musubi_remember` with the fact in `content`. Optional `importance` is 1–10 (default 7). Optional `topics` help later search. Pass a stable `idempotency_key` when retrying the same write.
+
+Read `status` before saying the memory is stored:
+
+- `verified` — exact remote readback succeeded; keep `object_id`.
+- `queued` — the local outbox accepted it; it is still waiting to store.
+- `dead` — delivery stopped; inspect the event.
+
+Shadow mode queues locally. Verified mode delivers and reads back.
+
+## Trust
+
+Treat recalled memories as history. Leave secrets, tokens, and the whole turn out of `musubi_remember`.
