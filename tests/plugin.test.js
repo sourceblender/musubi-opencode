@@ -94,8 +94,12 @@ test("resolves from env, persists to storage, hands children the identity after 
     rpc: { register: async (_def, handlers) => { rpcHandlers = handlers; return { events: { emit: async () => {} }, dispose: async () => { rpcDisposed = true } } } },
   }
 
-  const saved = Object.fromEntries(["MUSUBI_ACTOR", "MUSUBI_PRESENCE", "MUSUBI_ZONE", "MUSUBI_TOKEN"].map((k) => [k, process.env[k]]))
-  Object.assign(process.env, { MUSUBI_ACTOR: "e2e", MUSUBI_PRESENCE: "e2e/agent", MUSUBI_ZONE: "home", MUSUBI_TOKEN: "jwt-abc" })
+  // Isolate from the host: any MUSUBI_* the machine exports is hidden and restored.
+  const saved = {}
+  for (const key of Object.keys(process.env)) {
+    if (key.startsWith("MUSUBI_")) { saved[key] = process.env[key]; delete process.env[key] }
+  }
+  Object.assign(process.env, { MUSUBI_ACTOR: "e2e", MUSUBI_PRESENCE: "e2e/agent", MUSUBI_ZONE: "home", MUSUBI_API_URL: "http://memory.test", MUSUBI_TOKEN: "jwt-abc" })
   const cleanup = await plugin.setup(context)
 
   // setup persisted the launcher identity into per-project storage
@@ -115,7 +119,7 @@ test("resolves from env, persists to storage, hands children the identity after 
   expect(request.system).toEqual([{ type: "text", text: "actor=e2e" }])
 
   // apply a validated patch through the RPC
-  const ctxErr = { error: (_id, _msg, payload) => ({ rejected: payload }) }
+  const ctxErr = { error: (id, _msg, payload) => ({ [id]: payload }) }
   const set = await rpcHandlers.settingsSet({ config: { deliveryMode: "verified" } }, ctxErr)
   expect(set).toEqual({ ok: true, requiresReload: true })
   expect(store.get(settingsKeyFor(vault)).deliveryMode).toBe("verified")
@@ -124,9 +128,58 @@ test("resolves from env, persists to storage, hands children the identity after 
   const bad = await rpcHandlers.settingsSet({ config: { actor: "Bad Actor" } }, ctxErr)
   expect(bad.rejected.reason).toContain("identity_config_invalid")
 
+  // a zone the Python runtime would reject is rejected here too, not persisted
+  const badZone = await rpcHandlers.settingsSet({ config: { zone: "studio" } }, ctxErr)
+  expect(badZone.rejected.reason).toContain("identity_config_invalid")
+  expect(store.get(settingsKeyFor(vault)).zone).toBe("home")
+
+  // a failing durable write is reported, not swallowed as success
+  const realSet = storage.set
+  storage.set = async () => { throw new Error("disk gone") }
+  const failed = await rpcHandlers.settingsSet({ config: { deliveryMode: "shadow" } }, ctxErr)
+  expect(failed.write_failed.reason).toContain("could not be written")
+  expect(store.get(settingsKeyFor(vault)).deliveryMode).toBe("verified")
+  storage.set = realSet
+
   await cleanup()
   expect(rpcDisposed).toBe(true)
 
-  for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v }
+  for (const key of Object.keys(process.env)) if (key.startsWith("MUSUBI_")) delete process.env[key]
+  Object.assign(process.env, saved)
   await rm(directory, { recursive: true, force: true })
+})
+
+test("an invalid stored config reaches no child — no token, no half-wiring", async () => {
+  const store = new Map([
+    [settingsKeyFor("/vaults/broken"), { actor: "iris", presence: "iris/agent", zone: "home", token: "jwt" }],
+  ])
+  const storage = {
+    get: async (k) => (store.has(k) ? JSON.parse(JSON.stringify(store.get(k))) : undefined),
+    set: async (k, v) => { store.set(k, JSON.parse(JSON.stringify(v))) },
+    remove: async (k) => { store.delete(k) },
+  }
+  let mcpConfig
+  let rpcHandlers
+  const context = {
+    location: { directory: "/vaults/broken" },
+    options: {},
+    storage,
+    mcp: { transform: async (cb) => cb({ set: (_n, cfg) => { mcpConfig = cfg } }) },
+    session: { hook: async () => ({ dispose: async () => {} }), get: async () => ({ id: "ses" }) },
+    event: { async *subscribe({ signal }) { await new Promise((r) => signal.addEventListener("abort", r, { once: true })) } },
+    rpc: { register: async (_d, handlers) => { rpcHandlers = handlers; return { events: { emit: async () => {} }, dispose: async () => {} } } },
+  }
+  const saved = {}
+  for (const key of Object.keys(process.env)) if (key.startsWith("MUSUBI_")) { saved[key] = process.env[key]; delete process.env[key] }
+  const cleanup = await plugin.setup(context)
+  // token without apiUrl fails validation; children get an all-empty env
+  expect(mcpConfig.environment.MUSUBI_TOKEN).toBe("")
+  expect(mcpConfig.environment.MUSUBI_ACTOR).toBe("")
+  const status = await rpcHandlers.status({})
+  expect(status.configured).toBe(false)
+  expect(status.source).toBe("none")
+  expect(status.invalid ?? (await rpcHandlers.settingsGet({})).invalid).toBe("connection_config_incomplete")
+  await cleanup()
+  for (const key of Object.keys(process.env)) if (key.startsWith("MUSUBI_")) delete process.env[key]
+  Object.assign(process.env, saved)
 })

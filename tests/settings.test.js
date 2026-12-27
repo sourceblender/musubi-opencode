@@ -80,7 +80,7 @@ test("stored config wins over env and options", async () => {
 
 test("options seed wins over env but loses to storage", async () => {
   const r = await resolveMusubi(
-    makeCtx(makeStorage(), { actor: "tama", presence: "tama/agent", zone: "studio" }),
+    makeCtx(makeStorage(), { actor: "tama", presence: "tama/agent", zone: "work" }),
     { MUSUBI_ACTOR: "iris", MUSUBI_PRESENCE: "iris/agent", MUSUBI_ZONE: "home" },
   )
   expect(r.source).toBe("seeded")
@@ -108,6 +108,8 @@ test("validation mirrors the Python runtime", () => {
   expect(() => validateConfig({ actor: "iris", zone: "home" })).toThrow("partial_identity_config_refused")
   expect(() => validateConfig({ actor: "iris", presence: "other/agent", zone: "home" })).toThrow("identity_config_invalid: presence")
   expect(() => validateConfig({ actor: "Iris!", presence: "Iris!/agent", zone: "home" })).toThrow("identity_config_invalid: actor")
+  expect(() => validateConfig({ actor: "iris", presence: "iris/agent", zone: "studio", apiUrl: "https://x", token: "t" })).toThrow("identity_config_invalid: zone")
+  expect(() => validateConfig({ actor: "iris", presence: "iris/agent", zone: "work", apiUrl: "https://x", token: "t" })).not.toThrow()
   expect(() => validateConfig({ actor: "iris", presence: "iris/agent", zone: "home", apiUrl: "https://x" })).toThrow("connection_config_incomplete")
   expect(() => validateConfig({ ...fullConfig, apiUrl: "https://x/path" })).toThrow("api_url_invalid")
   expect(() => validateConfig({ ...fullConfig, apiUrl: "https://u:p@x" })).toThrow("api_url_invalid")

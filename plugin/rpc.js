@@ -107,6 +107,14 @@ export const Musubi = Rpc.define({
           required: ["reason"],
           additionalProperties: false,
         },
+        // The candidate validated but the durable write failed; nothing
+        // changed, in memory or on disk.
+        write_failed: {
+          type: "object",
+          properties: { reason: { type: "string" } },
+          required: ["reason"],
+          additionalProperties: false,
+        },
       },
     },
   },

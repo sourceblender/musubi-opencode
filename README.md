@@ -52,14 +52,32 @@ config and launcher are in place.
 
 ```json
 {
-  "plugins": ["/absolute/path/to/musubi-opencode"]
+  "plugins": [
+    {
+      "package": "/absolute/path/to/musubi-opencode",
+      "options": {
+        "actor": "iris",
+        "presence": "iris/agent",
+        "zone": "home",
+        "apiUrl": "https://your-musubi-server",
+        "deliveryMode": "shadow"
+      }
+    }
+  ]
 }
 ```
 
+The `options` block is the git seed (see Configuration); the token belongs in
+the launcher, not in this file.
+
 ## Configuration
 
-Three layers, newest wins. The winner is persisted to per-project storage on
-first load, so every later start reads the same values regardless of who
+Three layers, consulted in this order: stored config for this project, then
+the plugin `options` seed, then the launcher environment. The first complete
+winner is **persisted to per-project storage**, and from then on storage
+owns the config until the settings RPC rewrites it — so a later change to
+`opencode.json` or the launcher is ignored by design, not applied as a newer
+value. Every start after the first reads the same values regardless of who
 remembers to export what.
 
 1. **Per-project storage** — durable, keyed by the project directory, so
@@ -81,13 +99,15 @@ MUSUBI_TOKEN=<seat-specific-jwt>
 MUSUBI_DELIVERY_MODE=shadow
 ```
 
-The `MUSUBI_*` identity triple is all-or-nothing, and the API URL/token pair
-must be both or neither; the plugin validates a candidate with the same rules
-as the Python runtime before storing it, so nothing storable can break the
-next bridge call. The JWT's unverified presence and write-scope claims are
-checked locally before a remote request; the Musubi server remains the
-authority for validity. Local enqueue subprocesses receive no endpoint or
-token.
+The `MUSUBI_*` identity triple is all-or-nothing, `zone` must be `home` or
+`work` (the harness's set), and the API URL/token pair must be both or
+neither; the plugin validates a candidate with the same rules as the Python
+runtime before storing it, so nothing storable can break the next bridge
+call. A write that fails to persist is reported as a typed `write_failed`
+error and changes nothing, in memory or on disk. The JWT's unverified
+presence and write-scope claims are checked locally before a remote request;
+the Musubi server remains the authority for validity. Local enqueue
+subprocesses receive no endpoint or token.
 
 **The token never leaves the server.** `settingsGet` returns the config with
 `token` omitted and a `tokenPresent` boolean instead, so RPC and log callers
@@ -110,9 +130,12 @@ vault storage: they say where the commands live, not who this seat is.
 
 The binding registers a `musubi` RPC with `status` (wired as whom, in what
 mode, source layer, `tokenPresent` — no subprocess needed), `settingsGet`, and
-`settingsSet` (partial patches, validated, persisted; bridge calls pick
-changes up on the next spawn, the MCP child needs a reload). A
-`settingsChanged` event fires after every successful write.
+`settingsSet` (partial patches, validated, then persisted; a failed write is a
+typed `write_failed` and changes nothing). On success, bridge calls pick the
+new identity up on the next spawn **and** the cached continuity block is
+invalidated, so no session keeps another actor's memories; the MCP child was
+registered at setup, so it needs a reload. A `settingsChanged` event fires
+after every successful write.
 
 ## Verify deployment
 

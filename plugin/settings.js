@@ -26,8 +26,9 @@ export const FIELDS = {
   deliveryMode: "MUSUBI_DELIVERY_MODE",
 };
 
-// Mirrors musubi_harness.plugin_runtime.SEGMENT.
+// Mirrors musubi_harness.plugin_runtime.SEGMENT and its zone set.
 const SEGMENT = /^[a-z0-9][a-z0-9._-]*$/;
+const ZONES = new Set(["home", "work"]);
 const MODES = new Set(["shadow", "verified"]);
 
 function nonEmptyString(v) {
@@ -52,7 +53,7 @@ export function validateConfig(config) {
   if (identity.some(nonEmptyString)) {
     if (!identity.every(nonEmptyString)) throw new Error("partial_identity_config_refused");
     if (!SEGMENT.test(actor)) throw new Error("identity_config_invalid: actor");
-    if (!SEGMENT.test(zone)) throw new Error("identity_config_invalid: zone");
+    if (!ZONES.has(zone)) throw new Error("identity_config_invalid: zone");
     const parts = presence.split("/");
     if (parts.length !== 2 || parts[0] !== actor || !parts.every((p) => SEGMENT.test(p)))
       throw new Error("identity_config_invalid: presence");

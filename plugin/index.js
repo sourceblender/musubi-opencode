@@ -46,8 +46,12 @@ export default Plugin.define({
     // settingsSet lands on the next bridge spawn without a reload. Absent
     // fields are set to empty strings, so a stale launcher value inherited
     // from a shared service cannot shadow this project's choice.
+    // An invalid winner is trusted by nothing — not even its own token.
+    // Children get an all-empty env in that case, so the Python runtime
+    // reports the seat unavailable rather than half-wired.
+    const trusted = () => (resolved.invalid ? {} : config)
     await ctx.mcp.transform((editor) => {
-      editor.set("musubi", { type: "local", command: [mcpBinary], environment: childEnv(config) })
+      editor.set("musubi", { type: "local", command: [mcpBinary], environment: childEnv(trusted()) })
     })
 
     const continuityCache = new Map()
@@ -59,7 +63,7 @@ export default Plugin.define({
         cached = (async () => {
           const session = await ctx.session.get({ sessionID: event.sessionID })
           if (session.parentID) return null
-          const result = await bridge({ action: "continuity" }, bridgeBinary, config)
+          const result = await bridge({ action: "continuity" }, bridgeBinary, trusted())
           if (!result.ok || typeof result.text !== "string" || !result.text.trim()) {
             throw new Error(result.detail || "empty_block")
           }
@@ -110,7 +114,7 @@ export default Plugin.define({
             if (!turn) continue
             const key = `${turn.session_id}:${turn.user_id}`
             if (captured.has(key)) continue
-            const result = await bridge({ action: "capture", turn }, bridgeBinary, config)
+            const result = await bridge({ action: "capture", turn }, bridgeBinary, trusted())
             if (!result.ok) {
               console.error("musubi-opencode capture unavailable", result.detail || "unknown")
               continue
@@ -158,6 +162,14 @@ export default Plugin.define({
           } catch (e) {
             return context.error("rejected", "Invalid config", { reason: e.message })
           }
+          if (resolved.key) {
+            try {
+              await ctx.storage.set(resolved.key, { ...next })
+            } catch {
+              // Nothing changed anywhere; say so rather than pretending.
+              return context.error("write_failed", "Storage write failed", { reason: "the per-project settings entry could not be written" })
+            }
+          }
           // Mutate in place: bridge calls recompute their child env, so the
           // change is live for capture/continuity. The MCP child was spawned
           // with the old env, hence requiresReload.
@@ -165,13 +177,11 @@ export default Plugin.define({
           resolved.source = "storage"
           resolved.complete = Boolean(config.actor && config.presence && config.zone)
           resolved.invalid = null
-          if (resolved.key) {
-            try {
-              await ctx.storage.set(resolved.key, { ...config })
-            } catch {
-              // persistence failed; this session still runs on the new values
-            }
-          }
+          // Continuity blocks are actor-scoped retrievals; a changed identity
+          // invalidates every cached block, not just future bridge calls.
+          continuityCache.clear()
+          continuityHookSeen.clear()
+          continuityAppliedCount.clear()
           void rpcRegistration?.events.emit("settingsChanged", { source: "storage" })
           return { ok: true, requiresReload: true }
         },
