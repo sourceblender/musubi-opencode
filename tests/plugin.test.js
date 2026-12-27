@@ -290,3 +290,47 @@ test("installation guide uses the checked-out package and both entry points", ()
     expect(project).toContain(`musubi-opencode-${name} = "musubi_opencode.${name}:main"`)
   }
 })
+
+test("submitted recall uses the scoped MCP executable only for primary opted-in requests", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "musubi-recall-"))
+  const bin = join(dir, "fixture")
+  let hook
+  const ctx = {
+    options: { location:dir, mcpBin:bin, bridgeBin:bin },
+    storage: new Map([[settingsKeyFor(dir), {
+      actor:"iris", presence:"iris/agent", zone:"home", apiUrl:"http://localhost", token:"fixture"
+    }]]),
+    mcp: { transform:async () => {} },
+    session: {
+      get:async ({sessionID}) => ({id:sessionID, parentID:sessionID === "child" ? "root" : undefined}),
+      context:async () => [{type:"user", id:"u1", text:"[recall: blue] private follow-up"}],
+      hook:async (_, fn) => { hook = fn; return {dispose:async () => {}} },
+    },
+    event:{async *subscribe() {}},
+  }
+  let cleanup
+  try {
+    await writeFile(bin, `#!/usr/bin/env node
+const fs = require("node:fs")
+const request = JSON.parse(fs.readFileSync(0,"utf8"))
+if (request.action === "continuity") console.log(JSON.stringify({ok:true,text:"continuity"}))
+else {
+  fs.appendFileSync(__dirname + "/calls", JSON.stringify(request.params.arguments))
+  console.log(JSON.stringify({result:{structuredContent:{result:{results:[{title:"Blue lamp"}]}}}}))
+}`, {mode:0o755})
+    cleanup = await plugin.setup(ctx)
+    const first = {sessionID:"root", system:[]}
+    await hook(first)
+    expect(first.system.length).toBe(1)
+    ctx.options.submittedRecall = true
+    await hook({sessionID:"child",system:[]})
+    await hook(first)
+    await hook(first)
+    expect(first.system.length).toBe(2)
+    expect(first.system[1].text).toContain("Blue lamp")
+    expect(JSON.parse(readFileSync(join(dir,"calls"),"utf8"))).toEqual({query:"blue",mode:"fast",limit:3})
+  } finally {
+    await cleanup?.()
+    await rm(dir, {recursive:true,force:true})
+  }
+})
