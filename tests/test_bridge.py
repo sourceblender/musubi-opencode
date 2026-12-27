@@ -53,16 +53,25 @@ def test_capture_preserves_long_decision_and_fails_closed_on_oversize():
 
 
 def test_recent_uses_harness_lookup_but_keeps_outcome_and_identity(monkeypatch):
-    from types import SimpleNamespace
     import json
+    from types import SimpleNamespace
+
     from musubi_opencode.continuity import OpenCodeContinuity
 
-    runtime = SimpleNamespace(runtime_config=lambda: CONFIG, memory_data_bin=lambda _: "fixture",
-                              tool_environment=lambda _: {})
+    runtime = SimpleNamespace(
+        runtime_config=lambda: CONFIG,
+        memory_data_bin=lambda _: "fixture",
+        tool_environment=lambda _: {},
+    )
     recent = OpenCodeContinuity(runtime)
     monkeypatch.setattr(recent, "_delivery_sweep", lambda _: None)
-    row = {"content": "Initial. " * 400 + "Updated finding.", "summary": "Old",
-           "object_id": "ref", "plane": "episodic", "namespace": "iris/agent/episodic"}
+    row = {
+        "content": "Initial. " * 400 + "Updated finding.",
+        "summary": "Old",
+        "object_id": "ref",
+        "plane": "episodic",
+        "namespace": "iris/agent/episodic",
+    }
     result = SimpleNamespace(returncode=0, stdout=json.dumps({"results": [row]}))
     monkeypatch.setattr("subprocess.run", lambda *a, **kw: result)
     block = recent.continuity_block()

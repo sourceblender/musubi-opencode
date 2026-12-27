@@ -7,13 +7,15 @@ import sys
 from collections.abc import Iterable
 from typing import Any, TextIO
 
-from musubi_harness.plugin_mcp import PluginMcpFacade
 from musubi_harness.plugin_runtime import RuntimeConfig, RuntimeConfigError
 
+from . import __version__
+from .recall import OpenCodeFacade
 from .runtime import runtime
 
-facade = PluginMcpFacade(
+facade = OpenCodeFacade(
     runtime,
+    server_version=__version__,
     source="opencode",
     event_prefix="opencode",
     owner_label="opencode-mcp",

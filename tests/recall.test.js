@@ -67,3 +67,10 @@ test("a harmless headline cannot override redaction of the stored text", async (
   f.send("[recall: redaction]")
   expect((await f.run())[0].text).toContain("no usable matches")
 })
+
+test("a failed expansion is visibly partial", async () => {
+  const f = fixture(() => ({result:{structuredContent:{result:[{content:"start",content_truncated:true}]}}}))
+  f.send("[recall: review]")
+  const items = JSON.parse((await f.run())[0].text.split("\n")[1])
+  expect(items[0].previewOnly).toBe(true)
+})
