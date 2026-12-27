@@ -82,7 +82,9 @@ as a newer value. A git seed that names an API URL without a token is shown
 in the GUI and TUI but is not stored until the token is entered once.
 
 1. **Per-project storage** — durable, keyed by the project directory, so
-   several vaults on one machine carry different identities. Written by the
+   several vaults on one machine carry different identities. The key prefers
+   `options.location` when that seed is present, then `ctx.location.directory`.
+   A leading `~` is expanded before the key is built. Written by the
    settings RPC (and seeded automatically the first time any lower layer
    supplies a complete identity).
 2. **Plugin options** — the `options` object on this plugin's entry in the

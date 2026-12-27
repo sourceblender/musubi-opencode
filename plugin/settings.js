@@ -41,6 +41,13 @@ function isPlainObject(v) {
   return Boolean(v) && typeof v === "object" && !Array.isArray(v);
 }
 
+function expandHomePath(value, home = process.env.HOME ?? "") {
+  if (typeof value !== "string" || !home) return value;
+  if (value === "~") return home;
+  if (value.startsWith("~/") || value.startsWith("~\\")) return `${home}${value.slice(1)}`;
+  return value;
+}
+
 export function settingsKeyFor(directory) {
   return `${SETTINGS_KEY_PREFIX}/${encodeURIComponent(directory)}`;
 }
@@ -114,9 +121,16 @@ function fromOptions(options) {
  *   and complete when the identity triple and a connection are all present.
  */
 export async function resolveMusubi(ctx, processEnv = process.env) {
-  const directory = typeof ctx.location?.directory === "string" && ctx.location.directory.length > 0
+  const optionDirectory = typeof ctx.options?.location === "string" && ctx.options.location.length > 0
+    ? ctx.options.location
+    : null;
+  const locationDirectory = typeof ctx.location?.directory === "string" && ctx.location.directory.length > 0
     ? ctx.location.directory
     : null;
+  // Desktop GUI scopes RPC by options.location. Prefer that vault path when
+  // the server instance's location is missing or disagrees.
+  const rawDirectory = optionDirectory ?? locationDirectory;
+  const directory = rawDirectory ? expandHomePath(rawDirectory) : null;
   const key = directory ? settingsKeyFor(directory) : null;
   const read = async () => {
     if (!key) return null;

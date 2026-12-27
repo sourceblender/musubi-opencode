@@ -118,6 +118,18 @@ test("validation mirrors the Python runtime", () => {
   expect(() => validateConfig({})).not.toThrow()
 })
 
+test("options.location wins over a disagreeing server directory", async () => {
+  const store = makeStorage()
+  const r = await resolveMusubi({
+    storage: store,
+    location: { directory: "/Users/ericmey" },
+    options: { location: DIRECTORY, ...fullConfig },
+  }, {})
+  expect(r.source).toBe("seeded")
+  expect(r.key).toBe(settingsKeyFor(DIRECTORY))
+  expect(store.keys()).toEqual([settingsKeyFor(DIRECTORY)])
+})
+
 test("no location means no persistence but a working read", async () => {
   const r = await resolveMusubi({ storage: makeStorage(), options: {} }, envOf(fullConfig))
   expect(r.key).toBe(null)
