@@ -202,3 +202,7 @@ mypy src
 The OpenCode plugin is in `plugin/`; the Python bridge and MCP server are in
 `src/musubi_opencode/`. The host adapter owns OpenCode event parsing and does
 not implement its own outbox, memory API, or namespace policy.
+
+### Desktop recovery
+
+If the Desktop server returns an empty seat but the settings page receives project options with a location, it offers an unsaved draft. Review the project identity and server address, enter the token here and save. The page never imports a token from the project. Stored settings take priority. If no project options reach the page, check the project path and enter the settings manually. CLI status alone cannot confirm Desktop configuration.
