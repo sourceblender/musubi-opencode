@@ -6,12 +6,24 @@ from typing import Any
 from musubi_harness.core import SECRET_RE
 from musubi_harness.plugin_continuity import PluginContinuity
 
+from .mcp import facade
+from .recall import truncated
+
 
 class OpenCodeContinuity(PluginContinuity):
     @staticmethod
+    def _rows(payload: Any) -> list[dict[str, Any]]:
+        rows = PluginContinuity._rows(payload)
+        if not any(truncated(row) for row in rows):
+            return rows
+        return facade.expand(facade.runtime.runtime_config(), rows)
+
+    @staticmethod
     def _compact(row: dict[str, Any]) -> str:
         # Prefer the stored turn. A generated summary may omit a later correction.
-        record = {}
+        record: dict[str, Any] = {}
+        if truncated(row):
+            record["preview_only"] = True
         for key in ("content", "text", "summary", "headline", "title"):
             raw = row.get(key)
             if isinstance(raw, dict):
@@ -25,8 +37,16 @@ class OpenCodeContinuity(PluginContinuity):
                 text = text[:215] + " […] " + text[-420:]
             record[key] = text
             break
-        for key in ("object_id", "namespace", "plane", "state", "importance", "score",
-                    "created_at", "updated_at"):
+        for key in (
+            "object_id",
+            "namespace",
+            "plane",
+            "state",
+            "importance",
+            "score",
+            "created_at",
+            "updated_at",
+        ):
             value = row.get(key)
             if isinstance(value, (int, float)):
                 record[key] = value

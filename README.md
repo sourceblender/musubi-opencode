@@ -235,3 +235,20 @@ answer. Harness 1.8.1 accepts at most 65,536 UTF-8 bytes per side and
 131,072 bytes including labels for a delivered pair. Oversize input is
 rejected. Never assume a queued delivery is verified. For important
 decisions use the deliberate save and readback flow in the Musubi skill.
+
+### Full retrieval and audited corrections (0.4.1)
+
+The Python adapter expands up to five truncated hits per search or recent
+read before selecting excerpts. It uses scoped `musubi_get` calls and checks
+the returned identity, lifecycle, prefix and length. A failed or over-budget
+lookup keeps a marked preview. Expansion adds at most 24,000 characters of
+record text per request. The three-item recent block still has its own
+640-character display budget.
+
+For searches covering the seat's episodic records, the adapter also checks
+up to 20 recent records tagged `audit-correction`. The newest matching
+dated subject can occupy the first result within the requested limit.
+Keep source and subject in the first 300 characters as described in the
+skill. This is a retrieval hint. No score is rewritten and no historical
+record is edited. A missing correction in that window does not establish
+that no correction exists. Verify contested claims against the current wiki.
