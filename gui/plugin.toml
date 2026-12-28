@@ -1,7 +1,7 @@
 #:schema ../../plugin.schema.json
 id = "musubi"
 name = "Musubi"
-version = "0.4.1"
+version = "0.4.2"
 contract = "1.22"
 entry = "init.js"
 description = "Identity-scoped Musubi continuity for this seat"

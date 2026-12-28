@@ -16,7 +16,7 @@ Eligible completed primary turns are captured automatically. Honor `[no-memory]`
 3. Call `musubi_recent` when you want the latest items. Recency is not relevance.
 4. Keep `object_id`, `namespace`, `plane`, lifecycle state, score, and any degraded warning with the result.
 
-Search and recent reads can expand up to five truncated records using exact scoped lookups. Check `expanded`, `preview_only`, and `content_truncated`. A tagged correction matching the named subject can appear ahead of an earlier, higher-scored record. Treat it as evidence only for the scope and claims it explicitly covers. A verified save confirms delivery. The object can still be provisional.
+Search and recent reads can expand up to five truncated records using exact scoped lookups. Check `expanded`, `preview_only`, and `content_truncated`. Name the subject as filed when searching. The adapter checks verified local correction history and reads the current remote object. A missing local ledger limits older coverage. A tagged correction matching the named subject can appear ahead of an earlier, higher-scored record. Treat it as evidence only for the scope and claims it explicitly covers. A verified save confirms delivery. The object can still be provisional.
 
 Treat a preview, a summary or a passage marked `[…]` as incomplete. Before acting on a contested claim, fetch the relevant full records with `musubi_get`. If a reference is missing, search for the specific subject and correction. Check dates, scope, lifecycle state and current project evidence. Report unresolved disagreements. Search rank alone never settles a conflict.
 
