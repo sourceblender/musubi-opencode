@@ -236,7 +236,7 @@ answer. Harness 1.8.1 accepts at most 65,536 UTF-8 bytes per side and
 rejected. Never assume a queued delivery is verified. For important
 decisions use the deliberate save and readback flow in the Musubi skill.
 
-### Full retrieval and audited corrections (0.4.1)
+### Full retrieval and audited corrections (0.4.2)
 
 The Python adapter expands up to five truncated hits per search or recent
 read before selecting excerpts. It uses scoped `musubi_get` calls and checks
@@ -245,10 +245,20 @@ lookup keeps a marked preview. Expansion adds at most 24,000 characters of
 record text per request. The three-item recent block still has its own
 640-character display budget.
 
-For searches covering the seat's episodic records, the adapter also checks
-up to 20 recent records tagged `audit-correction`. The newest matching
-dated subject can occupy the first result within the requested limit.
-Keep source and subject in the first 300 characters as described in the
-skill. This is a retrieval hint. No score is rewritten and no historical
-record is edited. A missing correction in that window does not establish
-that no correction exists. Verify contested claims against the current wiki.
+For episodic searches the adapter checks the complete local history of
+verified OpenCode saves tagged `audit-correction`. It matches the subject
+before choosing the latest correction date, breaking local ties by
+verification time. The read-only lookup uses the configured actor, presence
+and zone in the harness delivery ledger. It creates no secondary store.
+Only the ID is used for the exact remote lookup. The returned text comes
+from the live record after checking identity, state, tag, subject, source
+and validity. The winning result can carry
+`correction_lookup: "verified_history"`. This lookup adds at most one
+exact read to a search. The result count and text budget stay bounded.
+
+Keep the short subject and source in the opening 300 characters for
+remote previews. The server's 20 most recent tagged items supplement
+local history for other clients. On a new machine or after losing the
+ledger, older remote-only items depend on semantic search. Check the
+current wiki before relying on a disputed result. No receipt authorizes
+recreating deleted memories.
